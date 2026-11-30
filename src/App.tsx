@@ -577,8 +577,9 @@ export default function App() {
   const goalRows: GoalRow[] = [
     ...goals.slice().sort((a, b) => a.order - b.order)
       .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount)),
-    // 行き先を決めていない貯金は、実際にある時だけ末尾に出す
-    ...(unassigned && (unassigned.earned > 0 || unassigned.withdrawn > 0)
+    // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
+    // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
+    ...(unassigned && unassigned.earned - unassigned.withdrawn > 0
       ? [rowOf('', '行き先なし', '🐷', '#94a3b8', 0)]
       : []),
   ]
