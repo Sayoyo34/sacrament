@@ -18,6 +18,7 @@ import {
   type AppData,
 } from './cloudSync'
 import SyncConflictModal from './components/SyncConflictModal'
+import type { FulfillDraft } from './components/FulfillWishSheet'
 import './App.css'
 
 export default function App() {
@@ -452,6 +453,21 @@ export default function App() {
     }])
   }
 
+  /**
+   * ウィッシュを叶えたとき：家計簿に支出を記録し、使った額までつもり貯金を取り崩してから、ウィッシュを消す。
+   * 貯めた額が使った額より多ければ、余りは削除時に「行き先なし」へ戻る
+   */
+  function fulfillWish(d: FulfillDraft) {
+    const goal = goals.find(g => g.id === d.goalId)
+    if (!goal) return
+    saveEntry({
+      id: null, label: d.label, amount: d.amount, type: 'expense', date: d.date,
+      walletId: d.walletId, genreId: d.genreId, tagIds: [], memo: '',
+    })
+    withdrawSavings(goal.id, d.amount, `${goal.name} を達成`)
+    removeGoals([goal.id])
+  }
+
   // ── ジャンル / タグ ────────────────────
   /** 保存した項目の id を返す。項目追加の途中でその場作成した時に、作った先を選ぶのに使う */
   function saveGenre(d: LabelDraft): string {
@@ -597,6 +613,7 @@ export default function App() {
             savingsEarned={savingsEarned}
             savingsWithdrawn={savingsWithdrawn}
             totalBalance={totalBalance}
+            wallets={wallets}
             onSaveTask={saveTask}
             onRemoveTask={removeTask}
             onApplyTaskEdit={applyTaskEdit}
@@ -609,6 +626,7 @@ export default function App() {
             onAssignSavings={assignSavings}
             onSaveGenre={saveGenre}
             onWithdrawSavings={withdrawSavings}
+            onFulfillWish={fulfillWish}
           />
         )}
         {page === 'plans' && (

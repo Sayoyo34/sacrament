@@ -3,7 +3,7 @@ import { PiArrowsClockwise, PiCalendarBlank, PiCheck, PiCoins, PiNotepad, PiPigg
 import type { Genre, GoalRow, PlanItem, Wallet } from '../types'
 import DetailModal, { DetailRow } from '../components/DetailModal'
 import CalcSummary, { type CalcSegment, type CalcSimItem } from '../components/CalcSummary'
-import InlineDeduct from '../components/InlineDeduct'
+import WithdrawSheet from '../components/WithdrawSheet'
 import { GenreDot } from '../components/Pickers'
 import { readableColor } from '../palette'
 import { themeOf } from '../theme'
@@ -27,16 +27,15 @@ function Progress({ ratio, color }: { ratio: number; color: string }) {
   )
 }
 
-/** 予定タブ：残高から定期支出とつもり貯金を引いた「使える金額」の計算。定期支出の登録・編集は「その他」から */
+/** 計算タブ：残高から定期支出とつもり貯金を引いた「使える金額」の計算。定期支出の登録・編集は「その他」から */
 export default function PlansPage({
   planItems, wallets, genres, totalBalance, goalRows, onWithdrawSavings,
 }: Props) {
   const theme = themeOf('plans')
-  const [openId, setOpenId] = useState<string | null>(null)     // 貯金目標の取り崩しパネル（goal:〜）
+  const [withdrawId, setWithdrawId] = useState<string | null>(null)   // 取り崩しシートを開いている貯金（'' = 行き先なし）
   const [showBreakdown, setShowBreakdown] = useState(false)     // サマリーの内訳
   const [openSubs, setOpenSubs] = useState(false)
   const [openSavings, setOpenSavings] = useState(false)
-  const [preview, setPreview] = useState<number | null>(null)   // 確定前の増減
   const [infoId, setInfoId] = useState<string | null>(null)     // 出費予定の情報シート
   const [picked, setPicked] = useState<Set<string>>(new Set())  // 「もし叶えたら」で選んだウィッシュ。保存しない
 
@@ -79,23 +78,15 @@ export default function PlansPage({
   const info = infoId ? planItems.find(p => p.id === infoId) ?? null : null
   const infoGenre = genres.find(g => g.id === info?.genreId)
 
-  function openRow(key: string) {
-    setOpenId(prev => prev === key ? null : key)
-    setPreview(null)
-  }
-
   // ── 計算タブ ───────────────────────────
-  /** 取り崩しを行の下に開く貯金の行 */
+  /** 貯金の行。タップでウィッシュ一覧と同じ取り崩しシートを開く */
   function renderGoalRow(g: GoalRow) {
-    const key = `goal:${g.id || '__none'}`
-    const open = openId === key
-
     return (
       <li key={g.id || '__none'}>
         <button
-          className={`row-card${open ? ' expanded' : ''}`}
-          style={open ? { borderColor: theme.accent } : undefined}
-          onClick={() => openRow(key)}
+          className="row-card"
+          onClick={() => g.kept > 0 && setWithdrawId(g.id)}
+          disabled={g.kept <= 0}
         >
           <span className="genre-dot" style={{ background: `${g.color}33`, width: 34, height: 34, fontSize: 17 }}>
             {g.icon}
@@ -108,32 +99,8 @@ export default function PlansPage({
             {g.targetAmount > 0 && <span className="row-note">金額 {g.targetAmount.toLocaleString()}円</span>}
             <span className="row-amount" style={{ color: readableColor(g.color) }}>{g.kept.toLocaleString()}円</span>
           </span>
-          <span className="row-chevron">{open ? '⌃' : '⌄'}</span>
+          {g.kept > 0 && <span className="row-chevron">›</span>}
         </button>
-
-        {open && (
-          <InlineDeduct
-            remaining={g.kept}
-            accent={theme.accent}
-            budgetSign={1}
-            verb="取り崩す"
-            info={
-              <>
-                <p className="summary">
-                  いま貯まっている額 {yen(g.kept)}
-                  {g.targetAmount > 0 && `　金額（目安） ${yen(g.targetAmount)}`}
-                </p>
-                <p className="summary">取り崩した分は取っておく額から外れ、その分だけ使える金額が増えます。</p>
-              </>
-            }
-            // ウィッシュ詳細からの取り崩し（既定の「取り崩し」）と履歴で見分けられるようにする
-            onDeduct={amount => onWithdrawSavings(g.id, amount, '計算タブから取り崩し')}
-            onPreview={setPreview}
-            onClose={() => setOpenId(null)}
-            confirmLabel={amount =>
-              `「${g.name}」から ${yen(amount)} を取り崩します。このあと使える金額は ${yen(remaining + amount)} になります。取っておくはずだったお金です。本当によろしいですか？`}
-          />
-        )}
       </li>
     )
   }
@@ -192,7 +159,7 @@ export default function PlansPage({
           segments={segments}
           unspent={0}
           simItems={simItems}
-          preview={preview}
+          preview={null}
           open={showBreakdown}
           onToggle={() => setShowBreakdown(v => !v)}
         />
@@ -273,7 +240,7 @@ export default function PlansPage({
               {goalRows.length > 0 && groupCard(
                 <PiPiggyBank />,
                 `つもり貯金  ${goalRows.length}件`,
-                '取り崩すと使える金額が増えます',
+                'タップで取り崩し。使える金額が増えます',
                 savingsKept,
                 openSavings,
                 () => setOpenSavings(v => !v),
@@ -283,6 +250,20 @@ export default function PlansPage({
           </>
         )}
       </div>
+
+      {withdrawId !== null && (() => {
+        const row = goalRows.find(g => g.id === withdrawId)
+        if (!row) return null
+        return (
+          <WithdrawSheet
+            goal={row}
+            accent={theme.accent}
+            note={amount => amount > 0 ? `このあと使える金額は ${yen(remaining + amount)} になります。` : null}
+            onSubmit={(amount, label) => { onWithdrawSavings(row.id, amount, label); setWithdrawId(null) }}
+            onClose={() => setWithdrawId(null)}
+          />
+        )
+      })()}
 
       {/* 計算タブ：出費予定の詳細（金額は変えられない） */}
       {info && (

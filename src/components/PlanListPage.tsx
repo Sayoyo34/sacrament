@@ -28,7 +28,7 @@ interface Props {
   onSaveTag: (draft: LabelDraft) => string
 }
 
-/** 「その他」から開く定期支出の登録・編集。計算は「予定」タブ、今月分は家計簿の上部で見る */
+/** 「その他」から開く定期支出の登録・編集。計算は「計算」タブ、今月分は家計簿の上部で見る */
 export default function PlanListPage({
   planItems, wallets, genres, tags, accent, soft,
   onSavePlan, onRemovePlan, onApplyPlanEdit, onSaveGenre, onSaveTag,
@@ -107,7 +107,7 @@ export default function PlanListPage({
   return (
     <>
       <p className="summary" style={{ padding: '0 0.25rem 0.5rem', lineHeight: 1.7 }}>
-        毎月・毎年決まって出ていくお金を登録します。合計は「予定」タブの計算で差し引かれます。
+        毎月・毎年決まって出ていくお金を登録します。合計は「計算」タブで差し引かれます。
       </p>
 
       <div className="section-header">
