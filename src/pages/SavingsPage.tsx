@@ -3,7 +3,7 @@ import {
   PiArrowsClockwise, PiCaretDown, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
   PiCoins, PiFlagCheckered, PiPiggyBank, PiSquaresFour, PiTarget, PiTimer,
 } from 'react-icons/pi'
-import type { ActiveTimer, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat } from '../types'
+import type { ActiveTimer, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
 import Sheet from '../components/Sheet'
@@ -11,6 +11,8 @@ import { GenreDot, GenreSelect } from '../components/Pickers'
 import type { LabelDraft } from '../components/LabelListPage'
 import EditableList, { EditToolbar, ReorderButton, type EditRow } from '../components/EditableList'
 import TimerOverlay from '../components/TimerOverlay'
+import WithdrawSheet from '../components/WithdrawSheet'
+import FulfillWishSheet, { type FulfillDraft } from '../components/FulfillWishSheet'
 import { TIMER_ENABLED } from '../features'
 import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from '../components/Swatches'
@@ -19,7 +21,7 @@ import TopTabs from '../components/TopTabs'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
 import { byNewest, fullDateLabel, recentDays, todayStr, yen } from '../utils'
-import { firstError, notNegative, positive, required, withinAmount } from '../validation'
+import { firstError, notNegative, positive, required } from '../validation'
 
 type Tab = 'tasks' | 'goals'
 
@@ -42,13 +44,6 @@ interface SavingsDraft {
   label: string
 }
 
-/** 目標詳細から直接取り崩すときの入力内容。戻す手段はなく、確定後は取り消せない */
-interface WithdrawDraft {
-  goalId: string
-  amount: number
-  label: string
-}
-
 interface Props {
   tasks: Task[]
   savingsEvents: SavingsEvent[]
@@ -57,6 +52,7 @@ interface Props {
   savingsEarned: number
   savingsWithdrawn: number
   totalBalance: number
+  wallets: Wallet[]
   onSaveTask: (draft: TaskDraft) => void
   onRemoveTask: (id: string) => void
   onApplyTaskEdit: (orderedIds: string[], removedIds: string[]) => void
@@ -69,13 +65,14 @@ interface Props {
   onAssignSavings: (eventIds: string[], goalId: string) => void
   onSaveGenre: (draft: LabelDraft) => string
   onWithdrawSavings: (goalId: string, amount: number, label?: string) => void
+  onFulfillWish: (draft: FulfillDraft) => void
 }
 
 export default function SavingsPage({
-  tasks, savingsEvents, genres, goalRows, savingsEarned, savingsWithdrawn, totalBalance,
+  tasks, savingsEvents, genres, goalRows, savingsEarned, savingsWithdrawn, totalBalance, wallets,
   onSaveTask, onRemoveTask, onApplyTaskEdit,
   onCompleteTask, onUncompleteTask, onSaveGoal, onRemoveGoals, onApplyGoalEdit,
-  onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings,
+  onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings, onFulfillWish,
 }: Props) {
   const savingsKept = savingsEarned - savingsWithdrawn
   const theme = themeOf('savings')
@@ -85,8 +82,8 @@ export default function SavingsPage({
   const [deleteGoal, setDeleteGoal] = useState<GoalRow | null>(null)
   const [savingsDraft, setSavingsDraft] = useState<SavingsDraft | null>(null)
   const [savingsError, setSavingsError] = useState('')
-  const [withdrawDraft, setWithdrawDraft] = useState<WithdrawDraft | null>(null)
-  const [withdrawError, setWithdrawError] = useState('')
+  const [withdrawGoalId, setWithdrawGoalId] = useState<string | null>(null)   // 取り崩しシート
+  const [fulfillGoalId, setFulfillGoalId] = useState<string | null>(null)     // 達成シート
   const [showAllHistory, setShowAllHistory] = useState(false)          // 履歴の全件表示
   const [breakdown, setBreakdown] = useState(false)                    // つもり貯金額の内訳
   const [sorting, setSorting] = useState(false)                        // 振り分けシート
@@ -335,22 +332,6 @@ export default function SavingsPage({
     onAddSavings(savingsDraft)
     setSavingsDraft(null)
     setSavingsError('')
-  }
-
-  /** 目標の詳細から開く。戻す手段はないので、金額は現在の貯金額までに制限する */
-  function openWithdraw(goalId: string) {
-    setWithdrawError('')
-    setWithdrawDraft({ goalId, amount: 0, label: '' })
-  }
-
-  function submitWithdraw() {
-    if (!withdrawDraft) return
-    const row = goalRows.find(g => g.id === withdrawDraft.goalId)
-    const error = firstError(withinAmount(withdrawDraft.amount, row?.kept ?? 0))
-    if (error) { setWithdrawError(error); return }
-    onWithdrawSavings(withdrawDraft.goalId, withdrawDraft.amount, withdrawDraft.label)
-    setWithdrawDraft(null)
-    setWithdrawError('')
   }
 
   function openSorting() {
@@ -641,8 +622,8 @@ export default function SavingsPage({
             )}
 
             <p className="summary" style={{ textAlign: 'center', padding: '1rem 0' }}>
-              欲しいもの・やりたいことは＋ボタンからメモできます。タップすると詳細からつもり貯金を追加でき、直近の記録も見られます。
-              叶えたら残りがいくらになるかは「予定 &gt; 計算」タブ、記録の全体は「分析 &gt; 貯金履歴」から見られます
+              欲しいもの・やりたいことは＋ボタンからメモできます。タップすると詳細からつもり貯金を追加でき、直近の記録も見られます。叶えたら詳細の「達成」で、家計簿への記録と貯金の取り崩しをまとめて行えます。
+              叶えたら残りがいくらになるかは「計算」タブ、記録の全体は「分析 &gt; 貯金履歴」から見られます
             </p>
           </>
         )}
@@ -795,17 +776,29 @@ export default function SavingsPage({
           startInEdit={goalDraft.id === null}
         >
           {goalRow && (
+            <button
+              style={{ width: '100%', marginBottom: '0.5rem', background: theme.accent }}
+              onClick={() => setFulfillGoalId(goalRow.id)}
+            >
+              <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> 達成（家計簿に記録）
+            </button>
+          )}
+          {goalRow && (
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
               {goalRow.kept > 0 && (
                 <button
                   className="btn-sub"
                   style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
-                  onClick={() => openWithdraw(goalRow.id)}
+                  onClick={() => setWithdrawGoalId(goalRow.id)}
                 >
                   － 取り崩す
                 </button>
               )}
-              <button style={{ flex: 1, background: theme.accent }} onClick={() => openAddSavings(goalRow.id)}>
+              <button
+                className="btn-sub"
+                style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                onClick={() => openAddSavings(goalRow.id)}
+              >
                 ＋ 貯金を追加
               </button>
             </div>
@@ -980,55 +973,32 @@ export default function SavingsPage({
         </Sheet>
       )}
 
-      {withdrawDraft && (() => {
-        const row = goalRows.find(g => g.id === withdrawDraft.goalId)
-        const max = row?.kept ?? 0
+      {withdrawGoalId !== null && (() => {
+        const row = goalRows.find(g => g.id === withdrawGoalId)
+        if (!row) return null
         return (
-          <Sheet onClose={() => { setWithdrawDraft(null); setWithdrawError('') }} sheetClassName="modal">
-            {requestClose => (
-              <>
-                <div className="modal-title">取り崩す</div>
+          <WithdrawSheet
+            goal={row}
+            accent={theme.accent}
+            onSubmit={(amount, label) => { onWithdrawSavings(row.id, amount, label); setWithdrawGoalId(null) }}
+            onClose={() => setWithdrawGoalId(null)}
+          />
+        )
+      })()}
 
-                {withdrawError && <p className="form-error" role="alert">{withdrawError}</p>}
-
-                <p className="summary" style={{ lineHeight: 1.7 }}>
-                  現在の貯金額 {yen(max)} まで取り崩せます。一度確定すると取り消せません。
-                </p>
-
-                <div className="form-row">
-                  <label htmlFor="wd-amount">金額</label>
-                  <input
-                    id="wd-amount"
-                    type="number"
-                    inputMode="numeric"
-                    value={withdrawDraft.amount || ''}
-                    onChange={e => setWithdrawDraft({ ...withdrawDraft, amount: Number(e.target.value) })}
-                    placeholder="0"
-                    min={0}
-                    max={max}
-                  />
-                </div>
-
-                <div className="form-row">
-                  <label htmlFor="wd-label">件名</label>
-                  <input
-                    id="wd-label"
-                    type="text"
-                    value={withdrawDraft.label}
-                    onChange={e => setWithdrawDraft({ ...withdrawDraft, label: e.target.value })}
-                    placeholder="取り崩し"
-                  />
-                </div>
-
-                <div className="form-actions">
-                  <button className="btn-sub" onClick={requestClose}>
-                    キャンセル
-                  </button>
-                  <button style={{ background: theme.accent }} onClick={submitWithdraw}>取り崩す</button>
-                </div>
-              </>
-            )}
-          </Sheet>
+      {fulfillGoalId !== null && (() => {
+        const row = goalRows.find(g => g.id === fulfillGoalId)
+        if (!row) return null
+        return (
+          <FulfillWishSheet
+            goal={row}
+            wallets={wallets}
+            genres={genres}
+            accent={theme.accent}
+            onCreateGenre={g => onSaveGenre({ id: null, ...g })}
+            onSubmit={d => { onFulfillWish(d); setFulfillGoalId(null); setGoalDraft(null) }}
+            onClose={() => setFulfillGoalId(null)}
+          />
         )
       })()}
 

@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons'
-import { PiCalendarBlank, PiChartLineUp, PiGearSix, PiHouseSimple, PiPiggyBank } from 'react-icons/pi'
+import { PiCalculator, PiChartLineUp, PiGearSix, PiHouseSimple, PiPiggyBank } from 'react-icons/pi'
 
 export type Page = 'ledger' | 'savings' | 'plans' | 'analysis' | 'more'
 
@@ -23,7 +23,7 @@ export const ACCENT_SOFT = '#f0e6da'
 export const PAGES: { id: Page; theme: PageTheme }[] = [
   { id: 'ledger',   label: '家計簿', icon: PiHouseSimple },
   { id: 'savings',  label: '貯金',   icon: PiPiggyBank },
-  { id: 'plans',    label: '予定',   icon: PiCalendarBlank },
+  { id: 'plans',    label: '計算',   icon: PiCalculator },
   { id: 'analysis', label: '分析',   icon: PiChartLineUp },
   { id: 'more',     label: 'その他', icon: PiGearSix },
 ].map(({ id, label, icon }) => ({
