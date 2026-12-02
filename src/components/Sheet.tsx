@@ -60,6 +60,8 @@ export default function Sheet({
 
   function onTouchStart(e: ReactTouchEvent) {
     if (shouldSkipDrag(e.target, dragExcludeSelector)) return
+    // シートの中をスクロールしている途中なら、下へ引く操作はスクロールに任せて閉じない
+    if (e.currentTarget.scrollTop > 0) return
     dragging.current = true
     startY.current = e.touches[0].clientY
     startTime.current = e.timeStamp
