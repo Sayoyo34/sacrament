@@ -992,8 +992,7 @@ export default function SavingsPage({
           {goalRow && (
             <div className="wish-fulfill-area">
               <button
-                className="btn-sub"
-                style={{ width: '100%', border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                style={{ width: '100%', background: theme.accent, border: `1px solid ${theme.accent}` }}
                 onClick={() => setFulfillGoalId(goalRow.id)}
               >
                 <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> このウィッシュを叶えた
