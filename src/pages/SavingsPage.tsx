@@ -925,15 +925,17 @@ export default function SavingsPage({
           }}
           startInEdit={goalDraft.id === null}
         >
-          {goalRow && (
-            <button
-              style={{ width: '100%', marginBottom: '0.5rem', background: theme.accent }}
-              onClick={() => setFulfillGoalId(goalRow.id)}
-            >
-              <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> 達成（家計簿に記録）
+          {goalRow && goalRow.targetAmount > 0 && goalRow.kept >= goalRow.targetAmount && (
+            // 目標額に届いたときだけ、達成を目立たせて案内する
+            <button className="wish-reached" onClick={() => setFulfillGoalId(goalRow.id)}>
+              <span>
+                <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> 目標額に届きました！叶えましたか？
+              </span>
+              <span className="wish-reached-go">達成する ›</span>
             </button>
           )}
           {goalRow && (
+            // 達成は下へ離して置き、ここには日々使う「取り崩す」「貯金を追加」だけを並べる
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
               {goalRow.kept > 0 && (
                 <button
@@ -945,8 +947,7 @@ export default function SavingsPage({
                 </button>
               )}
               <button
-                className="btn-sub"
-                style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                style={{ flex: 1, background: theme.accent, border: `1px solid ${theme.accent}` }}
                 onClick={() => openAddSavings(goalRow.id)}
               >
                 ＋ 貯金を追加
@@ -987,6 +988,17 @@ export default function SavingsPage({
           </div>
 
           {goalRow && goalHistoryBlock(goalRow.id, goalHistory)}
+
+          {goalRow && (
+            <div className="wish-fulfill-area">
+              <button
+                style={{ width: '100%', background: theme.accent, border: `1px solid ${theme.accent}` }}
+                onClick={() => setFulfillGoalId(goalRow.id)}
+              >
+                <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> このウィッシュを叶えた
+              </button>
+            </div>
+          )}
 
           {goalRow && (
             <button
