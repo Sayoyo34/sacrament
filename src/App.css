@@ -1797,8 +1797,3 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   border-top: 1px solid var(--border);
 }
 
-.wish-fulfill-btn {
-  width: 100%;
-  border: 1px solid var(--border);
-  color: var(--text);
-}
