@@ -22,6 +22,8 @@ interface Props {
   /** 月の見出しの右に出す合計。例: 「12件・+3,600円」 */
   monthSummary: (items: HistoryItem[]) => string
   emptyText: string
+  /** 詳細シートの上に重ねて開く（ウィッシュ詳細の履歴など）。戻るとシートに戻る */
+  overSheet?: boolean
   onClose: () => void
 }
 
@@ -29,7 +31,7 @@ interface Props {
  * 達成済みのタスク・ウィッシュの全履歴。新しい順に、月ごとの見出し（その月の合計つき）で区切って並べる。
  * タスクとウィッシュで同じ部品を使い、見た目と操作をそろえる
  */
-export default function HistoryPage({ title, accent, soft, items, monthSummary, emptyText, onClose }: Props) {
+export default function HistoryPage({ title, accent, soft, items, monthSummary, emptyText, overSheet, onClose }: Props) {
   const sorted = items.slice().sort((a, b) => b.date.localeCompare(a.date))
   const groups: { month: string; items: HistoryItem[] }[] = []
   for (const item of sorted) {
@@ -40,7 +42,7 @@ export default function HistoryPage({ title, accent, soft, items, monthSummary, 
   }
 
   return (
-    <SubPage title={title} accent={accent} soft={soft} onClose={onClose}>
+    <SubPage title={title} accent={accent} soft={soft} onClose={onClose} className={overSheet ? 'subpage-over-sheet' : undefined}>
       {groups.length === 0 ? (
         <p className="empty-hint">{emptyText}</p>
       ) : (

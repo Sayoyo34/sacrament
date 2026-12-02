@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  PiArrowsClockwise, PiCaretDown, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
-  PiCoins, PiFlagCheckered, PiPiggyBank, PiSquaresFour, PiTarget, PiTimer,
+  PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
+  PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiSquaresFour, PiTarget, PiTimer,
 } from 'react-icons/pi'
 import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
@@ -91,7 +91,7 @@ export default function SavingsPage({
   const [savingsError, setSavingsError] = useState('')
   const [withdrawGoalId, setWithdrawGoalId] = useState<string | null>(null)   // 取り崩しシート
   const [fulfillGoalId, setFulfillGoalId] = useState<string | null>(null)     // 達成シート
-  const [showAllHistory, setShowAllHistory] = useState(false)          // 履歴の全件表示
+  const [goalHistoryId, setGoalHistoryId] = useState<string | null>(null)  // ウィッシュ詳細から開く全履歴
   const [breakdown, setBreakdown] = useState(false)                    // つもり貯金額の内訳
   const [sorting, setSorting] = useState(false)                        // 振り分けシート
   const [sortPick, setSortPick] = useState<Set<string>>(new Set())
@@ -415,6 +415,53 @@ export default function SavingsPage({
     )
   }
 
+  /**
+   * ウィッシュ詳細の「履歴」。直近5件だけ出し、「すべての履歴を見る ›」で
+   * タスク・ウィッシュの全履歴と同じ月ごとの画面を開く
+   */
+  function goalHistoryBlock(goalId: string, history: SavingsEvent[]) {
+    if (history.length === 0) return null
+    return (
+      <div className="dashed-card">
+        <DetailBlock
+          icon={<PiClockCounterClockwise />}
+          label="履歴"
+          headerAction={
+            <button
+              className="link-btn"
+              style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--accent)' }}
+              onClick={() => setGoalHistoryId(goalId)}
+            >
+              すべての履歴を見る ›
+            </button>
+          }
+        >
+          <div className="inline-recent">
+            {history.slice(0, 5).map(e => (
+              <div className="inline-recent-row" key={e.id}>
+                <span className="inline-recent-name">{e.label}</span>
+                <span className="inline-recent-date">{fullDateLabel(e.date)}</span>
+                <span className={`inline-recent-amount${e.amount < 0 ? ' negative' : ''}`}>
+                  {e.amount < 0 ? '-' : '+'}{Math.abs(e.amount).toLocaleString()}円
+                </span>
+              </div>
+            ))}
+          </div>
+        </DetailBlock>
+      </div>
+    )
+  }
+
+  /** ウィッシュの貯金の記録を、全履歴の画面の項目にする */
+  function goalHistoryItems(goalId: string): HistoryItem[] {
+    return historyOf(goalId).map(e => ({
+      id: e.id, date: e.date,
+      icon: e.amount < 0 ? <PiScissors /> : <PiPiggyBank />,
+      iconBg: e.amount < 0 ? '#e53e3e22' : theme.soft,
+      title: e.label, amount: e.amount,
+    }))
+  }
+
   /** 達成済みウィッシュ1行の中身 */
   function fulfilledBody(w: FulfilledWish) {
     return (
@@ -506,7 +553,6 @@ export default function SavingsPage({
   // 目標詳細シートの表示用データ。新規作成中（goalDraft.id === null）は該当なし
   const goalRow = goalDraft?.id ? goalRows.find(g => g.id === goalDraft.id) : undefined
   const goalHistory = goalRow ? historyOf(goalRow.id) : []
-  const visibleGoalHistory = showAllHistory ? goalHistory : goalHistory.slice(0, 5)
   const goalRemaining = goalRow && goalRow.targetAmount > 0 ? Math.max(0, goalRow.targetAmount - goalRow.kept) : 0
 
   return (
@@ -665,7 +711,7 @@ export default function SavingsPage({
                       className="row-card"
                       onClick={() => {
                         setGoalError('')
-                        setShowAllHistory(false)
+
                         setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount })
                       }}
                     >
@@ -861,7 +907,7 @@ export default function SavingsPage({
           name={goalDraft.name}
           onNameChange={v => setGoalDraft({ ...goalDraft, name: v })}
           namePlaceholder="例: イヤホン、台湾旅行、一人暮らし"
-          onClose={() => { setGoalDraft(null); setGoalError(''); setPickIcon(false); setPickColor(false); setShowAllHistory(false) }}
+          onClose={() => { setGoalDraft(null); setGoalError(''); setPickIcon(false); setPickColor(false) }}
           onEditIcon={() => setPickIcon(true)}
           onEditColor={() => setPickColor(true)}
           error={goalError}
@@ -940,41 +986,7 @@ export default function SavingsPage({
             )}
           </div>
 
-          {goalRow && goalHistory.length > 0 && (
-            <div className="dashed-card">
-              <DetailBlock
-                icon={<PiClockCounterClockwise />}
-                label="履歴"
-                headerAction={goalHistory.length > 5 && (
-                  <button
-                    className="link-btn"
-                    style={{
-                      marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text)',
-                      display: 'inline-flex', alignItems: 'center', gap: '0.15rem',
-                    }}
-                    onClick={() => setShowAllHistory(v => !v)}
-                  >
-                    {showAllHistory ? <>表示を減らす <PiCaretDown /></> : 'すべての履歴を見る >'}
-                  </button>
-                )}
-              >
-                <div className="inline-recent">
-                  {visibleGoalHistory.map(e => {
-                    const isWithdraw = e.amount < 0
-                    return (
-                      <div className="inline-recent-row" key={e.id}>
-                        <span className="inline-recent-name">{e.label}</span>
-                        <span className="inline-recent-date">{fullDateLabel(e.date)}</span>
-                        <span className={`inline-recent-amount${isWithdraw ? ' negative' : ''}`}>
-                          {isWithdraw ? '-' : '+'}{Math.abs(e.amount).toLocaleString()}円
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </DetailBlock>
-            </div>
-          )}
+          {goalRow && goalHistoryBlock(goalRow.id, goalHistory)}
 
           {goalRow && (
             <button
@@ -1149,23 +1161,7 @@ export default function SavingsPage({
               )}
             </div>
 
-            {history.length > 0 && (
-              <div className="dashed-card">
-                <DetailBlock icon={<PiClockCounterClockwise />} label="履歴">
-                  <div className="inline-recent">
-                    {history.map(e => (
-                      <div className="inline-recent-row" key={e.id}>
-                        <span className="inline-recent-name">{e.label}</span>
-                        <span className="inline-recent-date">{fullDateLabel(e.date)}</span>
-                        <span className={`inline-recent-amount${e.amount < 0 ? ' negative' : ''}`}>
-                          {e.amount < 0 ? '-' : '+'}{Math.abs(e.amount).toLocaleString()}円
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </DetailBlock>
-              </div>
-            )}
+            {goalHistoryBlock(w.id, history)}
 
             {w.entryExists && (
               <button
@@ -1182,6 +1178,27 @@ export default function SavingsPage({
                 : '達成は取り消せません。家計簿の記録は削除されています。'}
             </p>
           </DetailModal>
+        )
+      })()}
+
+      {goalHistoryId !== null && (() => {
+        const g = goalRows.find(x => x.id === goalHistoryId) ?? fulfilledWishes.find(x => x.id === goalHistoryId)
+        return (
+          <HistoryPage
+            title={g ? `${g.name}の履歴` : '履歴'}
+            accent={theme.accent}
+            soft={theme.soft}
+            items={goalHistoryItems(goalHistoryId)}
+            monthSummary={items => {
+              const plus = items.reduce((s, i) => s + Math.max(0, i.amount), 0)
+              const minus = items.reduce((s, i) => s + Math.max(0, -i.amount), 0)
+              return [`${items.length}件`, plus > 0 ? `+${plus.toLocaleString()}円` : '', minus > 0 ? `−${minus.toLocaleString()}円` : '']
+                .filter(Boolean).join('・')
+            }}
+            emptyText="記録はまだありません"
+            overSheet
+            onClose={() => setGoalHistoryId(null)}
+          />
         )
       })()}
 
