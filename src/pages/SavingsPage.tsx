@@ -673,23 +673,6 @@ export default function SavingsPage({
               </ul>
             )}
 
-            {!goalSession.editing && (
-              <div className="fab-row">
-                <button
-                  className="fab"
-                  style={{ background: theme.accent, boxShadow: `0 4px 14px ${theme.accent}66` }}
-                  aria-label="ウィッシュを追加"
-                  title="ウィッシュを追加"
-                  onClick={() => {
-                    setGoalError('')
-                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0 })
-                  }}
-                >
-                  ＋
-                </button>
-              </div>
-            )}
-
             {fulfilledWishes.length > 0 && !goalSession.editing && (
               <>
                 <div className="section-header">
@@ -727,7 +710,22 @@ export default function SavingsPage({
               </>
             )}
 
-            <div style={{ height: '1.5rem' }} />
+            {!goalSession.editing && (
+              <div className="fab-row">
+                <button
+                  className="fab"
+                  style={{ background: theme.accent, boxShadow: `0 4px 14px ${theme.accent}66` }}
+                  aria-label="ウィッシュを追加"
+                  title="ウィッシュを追加"
+                  onClick={() => {
+                    setGoalError('')
+                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0 })
+                  }}
+                >
+                  ＋
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
