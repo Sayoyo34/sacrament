@@ -1685,3 +1685,87 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   border-top: 1px solid var(--border);
   margin: 0.75rem 0;
 }
+
+/* ── 達成済みの全履歴（月ごとの見出し） ── */
+.history-group { margin-bottom: 0.5rem; }
+
+/* スクロールしても今どの月を見ているかわかるよう、見出しを上に留める（.page-scroll の上余白ぶん上へずらす） */
+.history-month {
+  position: sticky;
+  top: -0.75rem;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 -1rem 0.4rem;
+  padding: 0.7rem 1.25rem 0.45rem;
+  background: var(--bg);
+}
+
+.history-month-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-h);
+}
+
+.history-month-sum {
+  font-size: 0.75rem;
+  color: var(--text);
+}
+
+/* 「達成済み」欄の下の「すべての履歴を見る」 */
+/* 右端は見出しの「ひらく／たたむ」ボタンの右端（.section-header の左右余白 0.25rem）にそろえる */
+.history-link {
+  display: block;
+  margin: 0.4rem 0.25rem 0.25rem auto;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+/* ── ウィッシュ一覧の1行（2段の格子で縦幅を詰める） ── */
+.wish-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 4px;
+}
+
+.wish-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wish-amount {
+  justify-self: end;
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wish-grid .wish-bar { margin-top: 0; }
+
+.wish-pct {
+  justify-self: end;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-family: var(--mono);
+  white-space: nowrap;
+  line-height: 1;
+  min-height: 0.9rem;   /* 金額未定で％がない行も、ほかの行と同じ高さにする */
+}
+
+/* 詳細シートの上に重ねて開く下位ページ（ウィッシュ詳細の全履歴など）。シート（z-index 100）より手前に出す */
+.subpage.subpage-over-sheet {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  max-width: 480px;
+  z-index: 110;
+}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  PiArrowsClockwise, PiCaretDown, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
-  PiCoins, PiFlagCheckered, PiPiggyBank, PiSquaresFour, PiTarget, PiTimer,
+  PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
+  PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiSquaresFour, PiTarget, PiTimer,
 } from 'react-icons/pi'
-import type { ActiveTimer, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
+import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
 import Sheet from '../components/Sheet'
@@ -13,6 +13,7 @@ import EditableList, { EditToolbar, ReorderButton, type EditRow } from '../compo
 import TimerOverlay from '../components/TimerOverlay'
 import WithdrawSheet from '../components/WithdrawSheet'
 import FulfillWishSheet, { type FulfillDraft } from '../components/FulfillWishSheet'
+import HistoryPage, { type HistoryItem } from '../components/HistoryPage'
 import { TIMER_ENABLED } from '../features'
 import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from '../components/Swatches'
@@ -20,7 +21,7 @@ import { readableColor } from '../palette'
 import TopTabs from '../components/TopTabs'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
-import { byNewest, fullDateLabel, recentDays, todayStr, yen } from '../utils'
+import { byNewest, fullDateLabel, recentAchieved, recentDays, thisMonth, todayStr, yen } from '../utils'
 import { firstError, notNegative, positive, required } from '../validation'
 
 type Tab = 'tasks' | 'goals'
@@ -67,6 +68,10 @@ interface Props {
   onSaveGenre: (draft: LabelDraft) => string
   onWithdrawSavings: (goalId: string, amount: number, label?: string) => void
   onFulfillWish: (draft: FulfillDraft) => void
+  /** 達成済みのウィッシュ（新しい順） */
+  fulfilledWishes: FulfilledWish[]
+  /** 家計簿のその記録を開く */
+  onOpenLedgerEntry: (entryId: string) => void
 }
 
 export default function SavingsPage({
@@ -74,6 +79,7 @@ export default function SavingsPage({
   onSaveTask, onRemoveTask, onApplyTaskEdit,
   onCompleteTask, onUncompleteTask, onSaveGoal, onRemoveGoals, onApplyGoalEdit,
   onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings, onFulfillWish,
+  fulfilledWishes, onOpenLedgerEntry,
 }: Props) {
   const savingsKept = savingsEarned - savingsWithdrawn
   const theme = themeOf('savings')
@@ -85,7 +91,7 @@ export default function SavingsPage({
   const [savingsError, setSavingsError] = useState('')
   const [withdrawGoalId, setWithdrawGoalId] = useState<string | null>(null)   // 取り崩しシート
   const [fulfillGoalId, setFulfillGoalId] = useState<string | null>(null)     // 達成シート
-  const [showAllHistory, setShowAllHistory] = useState(false)          // 履歴の全件表示
+  const [goalHistoryId, setGoalHistoryId] = useState<string | null>(null)  // ウィッシュ詳細から開く全履歴
   const [breakdown, setBreakdown] = useState(false)                    // つもり貯金額の内訳
   const [sorting, setSorting] = useState(false)                        // 振り分けシート
   const [sortPick, setSortPick] = useState<Set<string>>(new Set())
@@ -95,6 +101,9 @@ export default function SavingsPage({
   const [goalError, setGoalError] = useState('')
   const [reordering, setReordering] = useState<TaskRepeat | null>(null)
   const [showArchived, setShowArchived] = useState(false)             // 達成済みタスク欄
+  const [showFulfilled, setShowFulfilled] = useState(false)           // 達成済みウィッシュ欄
+  const [allHistory, setAllHistory] = useState<Tab | null>(null)      // すべての履歴の画面
+  const [fulfilledId, setFulfilledId] = useState<string | null>(null)  // 達成済みウィッシュの詳細
   const [confirmSave, setConfirmSave] = useState(false)
   const [notice, setNotice] = useState('')   // 達成を取り消せなかった理由など
   const session = useEditSession<Task>()
@@ -171,6 +180,16 @@ export default function SavingsPage({
   const onces = sorted.filter(t => t.repeat === 'once' && !isArchived(t))
   // 達成が新しい順。同じ日に達成したものは、あとから作ったタスクを上にする
   const archived = byNewest(tasks.filter(isArchived), doneDate)
+
+  // 「達成済み」欄には今月の分だけ（なければ先月の分）を出し、全部は「すべての履歴を見る」で月ごとに見る
+  const curMonth = thisMonth()
+  const prevMonth = (() => {
+    const [y, m] = curMonth.split('-').map(Number)
+    const d = new Date(y, m - 2, 1)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })()
+  const recentTasks = recentAchieved(archived, doneDate, curMonth, prevMonth)
+  const recentWishes = recentAchieved(fulfilledWishes, w => w.fulfilledAt, curMonth, prevMonth)
 
   // 実際の所持金のうち、つもり貯金として取り置いていない分
   const freeBalance = totalBalance - savingsKept
@@ -367,30 +386,120 @@ export default function SavingsPage({
     setSorting(false)
   }
 
+  /**
+   * ウィッシュ1行の中身。縦幅を詰めるため2段の格子にする。
+   * 上段: 名前 ｜ 貯めた額 / 金額　下段: 進み具合のバー ｜ ％
+   */
   function goalBody(g: GoalRow) {
     const ratio = g.targetAmount > 0 ? Math.min(1, g.kept / g.targetAmount) : 0
     return (
       <>
-        <span className="genre-dot" style={{ background: `${g.color}33`, width: 40, height: 40, fontSize: 20 }}>
+        <span className="genre-dot" style={{ background: `${g.color}33`, width: 32, height: 32, fontSize: 16 }}>
           {g.icon}
         </span>
-        <span className="row-main">
-          <span className="row-title">{g.name}</span>
-          <span className="row-sub">
+        <span className="row-main wish-grid">
+          <span className="row-title wish-name">{g.name}</span>
+          <span className="wish-amount">
             {g.targetAmount > 0
-              ? `${g.kept.toLocaleString()} / ${g.targetAmount.toLocaleString()}円`
-              : `${g.kept.toLocaleString()}円（金額未定）`}
+              ? `${g.kept.toLocaleString()} / ${g.targetAmount.toLocaleString()} 円`
+              : `${g.kept.toLocaleString()} 円（金額未定）`}
           </span>
-          <span className="bar">
+          <span className="bar wish-bar">
             <span className="bar-fill" style={{ width: `${ratio * 100}%`, background: g.color }} />
           </span>
+          <span className="wish-pct" style={{ color: readableColor(g.color) }}>
+            {g.targetAmount > 0 ? `${Math.round(ratio * 100)}%` : ''}
+          </span>
         </span>
-        {g.targetAmount > 0 && (
-          <span className="row-amount" style={{ color: readableColor(g.color) }}>{Math.round(ratio * 100)}%</span>
-        )}
       </>
     )
   }
+
+  /**
+   * ウィッシュ詳細の「履歴」。直近5件だけ出し、「すべての履歴を見る ›」で
+   * タスク・ウィッシュの全履歴と同じ月ごとの画面を開く
+   */
+  function goalHistoryBlock(goalId: string, history: SavingsEvent[]) {
+    if (history.length === 0) return null
+    return (
+      <div className="dashed-card">
+        <DetailBlock
+          icon={<PiClockCounterClockwise />}
+          label="履歴"
+          headerAction={
+            <button
+              className="link-btn"
+              style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--accent)' }}
+              onClick={() => setGoalHistoryId(goalId)}
+            >
+              すべての履歴を見る ›
+            </button>
+          }
+        >
+          <div className="inline-recent">
+            {history.slice(0, 5).map(e => (
+              <div className="inline-recent-row" key={e.id}>
+                <span className="inline-recent-name">{e.label}</span>
+                <span className="inline-recent-date">{fullDateLabel(e.date)}</span>
+                <span className={`inline-recent-amount${e.amount < 0 ? ' negative' : ''}`}>
+                  {e.amount < 0 ? '-' : '+'}{Math.abs(e.amount).toLocaleString()}円
+                </span>
+              </div>
+            ))}
+          </div>
+        </DetailBlock>
+      </div>
+    )
+  }
+
+  /** ウィッシュの貯金の記録を、全履歴の画面の項目にする */
+  function goalHistoryItems(goalId: string): HistoryItem[] {
+    return historyOf(goalId).map(e => ({
+      id: e.id, date: e.date,
+      icon: e.amount < 0 ? <PiScissors /> : <PiPiggyBank />,
+      iconBg: e.amount < 0 ? '#e53e3e22' : theme.soft,
+      title: e.label, amount: e.amount,
+    }))
+  }
+
+  /** 達成済みウィッシュ1行の中身 */
+  function fulfilledBody(w: FulfilledWish) {
+    return (
+      <>
+        <span className="genre-dot" style={{ background: `${w.color}33`, width: 40, height: 40, fontSize: 20 }}>
+          {w.icon}
+        </span>
+        <span className="row-main">
+          <span className="row-title">{w.name}</span>
+          <span className="row-sub">{fullDateLabel(w.fulfilledAt)} に達成</span>
+        </span>
+        <span className="row-amount">{yen(w.spentAmount)}</span>
+      </>
+    )
+  }
+
+  /** そのタスクのその日の達成で貯めた額（記録がなければ 0） */
+  function earnedOn(t: Task, date: string) {
+    return savingsEvents.find(e => e.taskId === t.id && e.date === date && e.amount > 0)?.amount ?? 0
+  }
+
+  const taskHistory: HistoryItem[] = archived.map(t => {
+    const genre = genres.find(g => g.id === t.genreId)
+    return {
+      id: t.id, date: doneDate(t),
+      icon: genre?.icon ?? <PiClipboardText />,
+      iconBg: genre ? `${genre.color}33` : theme.soft,
+      title: t.name, amount: earnedOn(t, doneDate(t)),
+      onClick: () => openTask(t),
+    }
+  })
+
+  const wishHistory: HistoryItem[] = fulfilledWishes.map(w => ({
+    id: w.id, date: w.fulfilledAt, icon: w.icon, iconBg: `${w.color}33`,
+    title: w.name, amount: -w.spentAmount,
+    sub: w.usedSavings > 0 ? `貯金 ${yen(w.usedSavings)} を使用` : '',
+    onClick: () => setFulfilledId(w.id),
+  }))
 
   function renderSection(repeat: TaskRepeat, group: Task[], title: string, emptyHint: string) {
     const inReorder = reordering === repeat
@@ -444,7 +553,6 @@ export default function SavingsPage({
   // 目標詳細シートの表示用データ。新規作成中（goalDraft.id === null）は該当なし
   const goalRow = goalDraft?.id ? goalRows.find(g => g.id === goalDraft.id) : undefined
   const goalHistory = goalRow ? historyOf(goalRow.id) : []
-  const visibleGoalHistory = showAllHistory ? goalHistory : goalHistory.slice(0, 5)
   const goalRemaining = goalRow && goalRow.targetAmount > 0 ? Math.max(0, goalRow.targetAmount - goalRow.kept) : 0
 
   return (
@@ -479,7 +587,7 @@ export default function SavingsPage({
             {archived.length > 0 && reordering === null && (
               <>
                 <div className="section-header">
-                  <h3>達成済み ({archived.length})</h3>
+                  <h3>達成済み{recentTasks.label ? ` ${recentTasks.label}${recentTasks.items.length}件` : ''}</h3>
                   <button
                     className="reorder-open"
                     style={{ width: 'auto', padding: '0 0.7rem', fontSize: '0.75rem' }}
@@ -489,7 +597,16 @@ export default function SavingsPage({
                     {showArchived ? 'たたむ ⌃' : 'ひらく ⌄'}
                   </button>
                 </div>
-                {showArchived && <ul className="item-list">{archived.map(renderTask)}</ul>}
+                {showArchived && (
+                  <>
+                    {recentTasks.items.length > 0
+                      ? <ul className="item-list">{recentTasks.items.map(renderTask)}</ul>
+                      : <p className="empty-hint">今月と先月に達成したタスクはありません</p>}
+                    <button className="link-btn history-link" onClick={() => setAllHistory('tasks')}>
+                      すべての履歴を見る ›
+                    </button>
+                  </>
+                )}
               </>
             )}
 
@@ -594,16 +711,52 @@ export default function SavingsPage({
                       className="row-card"
                       onClick={() => {
                         setGoalError('')
-                        setShowAllHistory(false)
+
                         setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount })
                       }}
                     >
                       {goalBody(g)}
-                      <span className="row-chevron">›</span>
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+
+            {fulfilledWishes.length > 0 && !goalSession.editing && (
+              <>
+                <div className="section-header">
+                  <h3>達成済み{recentWishes.label ? ` ${recentWishes.label}${recentWishes.items.length}件` : ''}</h3>
+                  <button
+                    className="reorder-open"
+                    style={{ width: 'auto', padding: '0 0.7rem', fontSize: '0.75rem' }}
+                    onClick={() => setShowFulfilled(o => !o)}
+                    aria-expanded={showFulfilled}
+                  >
+                    {showFulfilled ? 'たたむ ⌃' : 'ひらく ⌄'}
+                  </button>
+                </div>
+                {showFulfilled && (
+                  <>
+                    {recentWishes.items.length > 0 ? (
+                      <ul className="item-list">
+                        {recentWishes.items.map(w => (
+                          <li key={w.id}>
+                            <button className="row-card" onClick={() => setFulfilledId(w.id)}>
+                              {fulfilledBody(w)}
+                              <span className="row-chevron">›</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="empty-hint">今月と先月に達成したウィッシュはありません</p>
+                    )}
+                    <button className="link-btn history-link" onClick={() => setAllHistory('goals')}>
+                      すべての履歴を見る ›
+                    </button>
+                  </>
+                )}
+              </>
             )}
 
             {!goalSession.editing && (
@@ -622,11 +775,6 @@ export default function SavingsPage({
                 </button>
               </div>
             )}
-
-            <p className="summary" style={{ textAlign: 'center', padding: '1rem 0' }}>
-              欲しいもの・やりたいことは＋ボタンからメモできます。タップすると詳細からつもり貯金を追加でき、直近の記録も見られます。叶えたら詳細の「達成」で、家計簿への記録と貯金の取り崩しをまとめて行えます。
-              叶えたら残りがいくらになるかは「計算」タブ、記録の全体は「分析 &gt; 貯金履歴」から見られます
-            </p>
           </>
         )}
       </div>
@@ -759,7 +907,7 @@ export default function SavingsPage({
           name={goalDraft.name}
           onNameChange={v => setGoalDraft({ ...goalDraft, name: v })}
           namePlaceholder="例: イヤホン、台湾旅行、一人暮らし"
-          onClose={() => { setGoalDraft(null); setGoalError(''); setPickIcon(false); setPickColor(false); setShowAllHistory(false) }}
+          onClose={() => { setGoalDraft(null); setGoalError(''); setPickIcon(false); setPickColor(false) }}
           onEditIcon={() => setPickIcon(true)}
           onEditColor={() => setPickColor(true)}
           error={goalError}
@@ -838,41 +986,7 @@ export default function SavingsPage({
             )}
           </div>
 
-          {goalRow && goalHistory.length > 0 && (
-            <div className="dashed-card">
-              <DetailBlock
-                icon={<PiClockCounterClockwise />}
-                label="履歴"
-                headerAction={goalHistory.length > 5 && (
-                  <button
-                    className="link-btn"
-                    style={{
-                      marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text)',
-                      display: 'inline-flex', alignItems: 'center', gap: '0.15rem',
-                    }}
-                    onClick={() => setShowAllHistory(v => !v)}
-                  >
-                    {showAllHistory ? <>表示を減らす <PiCaretDown /></> : 'すべての履歴を見る >'}
-                  </button>
-                )}
-              >
-                <div className="inline-recent">
-                  {visibleGoalHistory.map(e => {
-                    const isWithdraw = e.amount < 0
-                    return (
-                      <div className="inline-recent-row" key={e.id}>
-                        <span className="inline-recent-name">{e.label}</span>
-                        <span className="inline-recent-date">{fullDateLabel(e.date)}</span>
-                        <span className={`inline-recent-amount${isWithdraw ? ' negative' : ''}`}>
-                          {isWithdraw ? '-' : '+'}{Math.abs(e.amount).toLocaleString()}円
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </DetailBlock>
-            </div>
-          )}
+          {goalRow && goalHistoryBlock(goalRow.id, goalHistory)}
 
           {goalRow && (
             <button
@@ -984,6 +1098,106 @@ export default function SavingsPage({
             accent={theme.accent}
             onSubmit={(amount, label) => { onWithdrawSavings(row.id, amount, label); setWithdrawGoalId(null) }}
             onClose={() => setWithdrawGoalId(null)}
+          />
+        )
+      })()}
+
+      {allHistory === 'tasks' && (
+        <HistoryPage
+          title="達成したタスク"
+          accent={theme.accent}
+          soft={theme.soft}
+          items={taskHistory}
+          monthSummary={items => {
+            const sum = items.reduce((s, i) => s + i.amount, 0)
+            return `${items.length}件${sum > 0 ? `・+${sum.toLocaleString()}円` : ''}`
+          }}
+          emptyText="達成した一度きりのタスクはまだありません"
+          onClose={() => setAllHistory(null)}
+        />
+      )}
+
+      {allHistory === 'goals' && (
+        <HistoryPage
+          title="叶えたウィッシュ"
+          accent={theme.accent}
+          soft={theme.soft}
+          items={wishHistory}
+          monthSummary={items => {
+            const sum = items.reduce((s, i) => s - i.amount, 0)
+            return `${items.length}件・−${sum.toLocaleString()}円`
+          }}
+          emptyText="達成したウィッシュはまだありません"
+          onClose={() => setAllHistory(null)}
+        />
+      )}
+
+      {fulfilledId !== null && (() => {
+        const w = fulfilledWishes.find(x => x.id === fulfilledId)
+        if (!w) return null
+        const history = historyOf(w.id)
+        return (
+          <DetailModal
+            icon={w.icon}
+            color={`${w.color}55`}
+            accent={readableColor(w.color)}
+            name={w.name}
+            onClose={() => setFulfilledId(null)}
+          >
+            <div className="stat-card">
+              <DetailRow icon={<PiFlagCheckered />} label="達成日" value={<ReadValue>{fullDateLabel(w.fulfilledAt)}</ReadValue>}>
+                <span className="detail-value">{fullDateLabel(w.fulfilledAt)}</span>
+              </DetailRow>
+              <DetailRow icon={<PiCoins />} label="使った額" value={<ReadValue>{yen(w.spentAmount)}</ReadValue>}>
+                <span className="detail-value">{yen(w.spentAmount)}</span>
+              </DetailRow>
+              <DetailRow icon={<PiPiggyBank />} label="取り崩した貯金" value={<ReadValue>{yen(w.usedSavings)}</ReadValue>}>
+                <span className="detail-value">{yen(w.usedSavings)}</span>
+              </DetailRow>
+              {w.targetAmount > 0 && (
+                <DetailRow icon={<PiTarget />} label="金額（目安）" value={<ReadValue>{yen(w.targetAmount)}</ReadValue>}>
+                  <span className="detail-value">{yen(w.targetAmount)}</span>
+                </DetailRow>
+              )}
+            </div>
+
+            {goalHistoryBlock(w.id, history)}
+
+            {w.entryExists && (
+              <button
+                className="btn-sub"
+                style={{ width: '100%', margin: '0.75rem 0 0.5rem', border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                onClick={() => { setFulfilledId(null); onOpenLedgerEntry(w.entryId) }}
+              >
+                家計簿の記録を見る ›
+              </button>
+            )}
+            <p className="summary" style={{ lineHeight: 1.7, padding: '0 0.25rem' }}>
+              {w.entryExists
+                ? '達成は取り消せません。金額を間違えたときは、家計簿の記録を直してください。使った額は家計簿の記録に合わせて変わります。'
+                : '達成は取り消せません。家計簿の記録は削除されています。'}
+            </p>
+          </DetailModal>
+        )
+      })()}
+
+      {goalHistoryId !== null && (() => {
+        const g = goalRows.find(x => x.id === goalHistoryId) ?? fulfilledWishes.find(x => x.id === goalHistoryId)
+        return (
+          <HistoryPage
+            title={g ? `${g.name}の履歴` : '履歴'}
+            accent={theme.accent}
+            soft={theme.soft}
+            items={goalHistoryItems(goalHistoryId)}
+            monthSummary={items => {
+              const plus = items.reduce((s, i) => s + Math.max(0, i.amount), 0)
+              const minus = items.reduce((s, i) => s + Math.max(0, -i.amount), 0)
+              return [`${items.length}件`, plus > 0 ? `+${plus.toLocaleString()}円` : '', minus > 0 ? `−${minus.toLocaleString()}円` : '']
+                .filter(Boolean).join('・')
+            }}
+            emptyText="記録はまだありません"
+            overSheet
+            onClose={() => setGoalHistoryId(null)}
           />
         )
       })()}

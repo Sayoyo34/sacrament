@@ -5,7 +5,7 @@ import { GenreSelect } from './Pickers'
 import { todayStr, yen } from '../utils'
 import { firstError, positive, required, selected } from '../validation'
 
-/** ウィッシュを叶えたときにまとめて行う内容（家計簿への記録・貯金の取り崩し・ウィッシュの削除） */
+/** ウィッシュを叶えたときにまとめて行う内容（家計簿への記録・貯金の取り崩し・ウィッシュを達成済みにする） */
 export interface FulfillDraft {
   goalId: string
   label: string
@@ -160,7 +160,7 @@ export default function FulfillWishSheet({ goal, wallets, genres, linkedTasks, o
                     {leftover > 0 && `（残りの ${yen(leftover)} は行き先が未定のお金に戻ります）`}
                   </p>
                 )}
-                <p className="summary">・ウィッシュ「{goal.name}」を一覧から削除</p>
+                <p className="summary">・ウィッシュ「{goal.name}」を「達成済み」に移す（取り消しはできません）</p>
                 {linkedTasks.length > 0 && (
                   <p className="summary">
                     ・タスク{linkedTasks.length}件の貯金先を「

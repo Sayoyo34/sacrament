@@ -123,3 +123,12 @@ export function byNewest<T>(items: T[], dateOf: (item: T) => string): T[] {
     .sort((a, b) => dateOf(b.item).localeCompare(dateOf(a.item)) || b.index - a.index)
     .map(x => x.item)
 }
+
+/** 「達成済み」欄に出す範囲。今月の分、なければ先月の分。どちらもなければ空 */
+export function recentAchieved<T>(items: T[], dateOf: (item: T) => string, thisMonth: string, lastMonth: string) {
+  const now = items.filter(i => monthOf(dateOf(i)) === thisMonth)
+  if (now.length > 0) return { label: '今月', items: now }
+  const prev = items.filter(i => monthOf(dateOf(i)) === lastMonth)
+  if (prev.length > 0) return { label: '先月', items: prev }
+  return { label: '', items: [] as T[] }
+}

@@ -103,6 +103,30 @@ export interface Goal {
   color: string;
   targetAmount: number;  // 0 = 上限なし
   order: number;
+  /** 叶えた日（YYYY-MM-DD）。入っていれば「達成済み」で、一覧や計算には出さず履歴にだけ出す */
+  fulfilledAt?: string;
+  /** 達成時に家計簿に記録した支出額（記録時点の値） */
+  spentAmount?: number;
+  /** 達成時に取り崩したつもり貯金の額 */
+  usedSavings?: number;
+  /** 達成時に作った家計簿の記録。取り消しはできないので、訂正はこの記録を直す */
+  entryId?: string;
+}
+
+/** 達成済みウィッシュの表示用の行 */
+export interface FulfilledWish {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmount: number;
+  fulfilledAt: string;
+  /** 家計簿の記録が残っていればその今の額、消されていれば達成時の額 */
+  spentAmount: number;
+  usedSavings: number;
+  entryId: string;
+  /** 家計簿の記録がまだあるか */
+  entryExists: boolean;
 }
 
 /**
@@ -116,6 +140,8 @@ export interface SavingsEvent {
   taskId: string;     // '' = 移行分・手動追加
   goalId: string;     // '' = 貯金先の指定なし
   label: string;
+  /** 貯金先どうしの付け替え（達成で余った分を行き先なしへ移すなど）。貯めた額・取り崩した額の集計には入れない */
+  transfer?: boolean;
 }
 
 export interface ActiveTimer {

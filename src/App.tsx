@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import type { Genre, Goal, GoalDraft, GoalRow, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
+import type { FulfilledWish, Genre, Goal, GoalDraft, GoalRow, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
 import LedgerPage, { type EntryDraft, type WalletDraft } from './pages/LedgerPage'
 import PlansPage from './pages/PlansPage'
 import type { PlanDraft } from './plans'
@@ -23,6 +23,8 @@ import './App.css'
 
 export default function App() {
   const [page, setPage] = useState<Page>('ledger')
+  /** 達成済みウィッシュの詳細から「家計簿の記録を見る」で開く記録 */
+  const [ledgerFocusId, setLedgerFocusId] = useState<string | null>(null)
 
   const [wallets, setWallets] = useState<Wallet[]>(() => load('wallets', []))
   const [entries, setEntries] = useState<LedgerEntry[]>(() => load('entries', []))
@@ -395,10 +397,11 @@ export default function App() {
       const kept = stat.earned - stat.withdrawn
       if (kept - event.amount < 0) {
         const goal = goals.find(g => g.id === event.goalId)
-        // 行き先なしになっているのは、たいてい達成・削除したウィッシュに貯めていた分
-        const why = goal
-          ? `「${goal.name}」からすでに取り崩されている`
-          : 'すでに取り崩し（ウィッシュの達成を含む）に使われている'
+        const why = goal?.fulfilledAt
+          ? `「${goal.name}」の達成で使われている`
+          : goal
+            ? `「${goal.name}」からすでに取り崩されている`
+            : 'すでに取り崩しに使われている'
         return `この達成で貯めた ${event.amount.toLocaleString()}円は、${why}ため取り消せません。`
       }
     }
@@ -476,22 +479,50 @@ export default function App() {
   }
 
   /**
-   * ウィッシュを叶えたとき：家計簿に支出を記録し、使った額までつもり貯金を取り崩してから、ウィッシュを消す。
-   * 貯めた額が使った額より多ければ、余りは削除時に「行き先なし」へ戻る
+   * ウィッシュを叶えたとき：家計簿に支出を記録し、使った額までつもり貯金を取り崩して、ウィッシュを「達成済み」にする。
+   * ウィッシュは消さずに履歴として残す（取り消しはできない）。
+   * 貯めた額が使った額より多ければ、余りは行き先なしへ付け替える
    */
   function fulfillWish(d: FulfillDraft) {
     const goal = goals.find(g => g.id === d.goalId)
-    if (!goal) return
-    saveEntry({
-      id: null, label: d.label, amount: d.amount, type: 'expense', date: d.date,
-      walletId: d.walletId, genreId: d.genreId, tagIds: [], memo: '',
-    })
-    withdrawSavings(goal.id, d.amount, `${goal.name} を達成`)
-    // このウィッシュに貯めていたタスクは、選んだ次の貯金先へ付け替える（削除で「指定なし」に戻される前に）
-    if (d.nextGoalId !== goal.id) {
-      setTasks(prev => prev.map(t => t.goalId === goal.id ? { ...t, goalId: d.nextGoalId } : t))
+    if (!goal || goal.fulfilledAt) return
+    const stat = savingsByGoal.get(goal.id) ?? { earned: 0, withdrawn: 0 }
+    const kept = stat.earned - stat.withdrawn
+    const used = Math.max(0, Math.min(kept, d.amount))
+    const leftover = kept - used
+    const entryId = generateId()
+    const spent = Math.abs(d.amount)
+
+    setEntries(prev => [...prev, {
+      id: entryId, walletId: d.walletId, label: d.label, amount: -spent,
+      date: d.date, genreId: d.genreId, tagIds: [], memo: '', transfer: false,
+    }])
+    setWallets(prev => prev.map(w => w.id === d.walletId ? { ...w, balance: w.balance - spent } : w))
+
+    const events: SavingsEvent[] = []
+    if (used > 0) {
+      events.push({ id: generateId(), date: d.date, amount: -used, taskId: '', goalId: goal.id, label: `${goal.name} を達成` })
     }
-    removeGoals([goal.id])
+    if (leftover > 0) {
+      const label = `${goal.name} の余り`
+      events.push(
+        { id: generateId(), date: d.date, amount: -leftover, taskId: '', goalId: goal.id, label, transfer: true },
+        { id: generateId(), date: d.date, amount: leftover, taskId: '', goalId: '', label, transfer: true },
+      )
+    }
+    if (events.length) setSavingsEvents(prev => [...prev, ...events])
+
+    // このウィッシュに貯めていたタスクは、選んだ次の貯金先へ付け替える
+    setTasks(prev => prev.map(t => t.goalId === goal.id ? { ...t, goalId: d.nextGoalId } : t))
+    setGoals(prev => prev.map(g => g.id === goal.id
+      ? { ...g, fulfilledAt: d.date, spentAmount: spent, usedSavings: used, entryId }
+      : g))
+  }
+
+  /** 達成済みウィッシュの詳細から、家計簿のその記録を開く */
+  function openLedgerEntry(id: string) {
+    setLedgerFocusId(id)
+    setPage('ledger')
   }
 
   // ── ジャンル / タグ ────────────────────
@@ -583,8 +614,10 @@ export default function App() {
 
   const totalBalance = wallets.reduce((s, w) => s + w.balance, 0)
   // 貯めた額（プラス）と取り崩した額（マイナス）を分けて持ち、差し引きが取っておく額になる
-  const savingsEarned = savingsEvents.reduce((s, e) => s + Math.max(0, e.amount), 0)
-  const savingsWithdrawn = savingsEvents.reduce((s, e) => s + Math.max(0, -e.amount), 0)
+  // 貯金先どうしの付け替え（transfer）は、貯めた・取り崩したの集計に入れない（差し引きは0なので残高は変わらない）
+  const realSavingsEvents = savingsEvents.filter(e => !e.transfer)
+  const savingsEarned = realSavingsEvents.reduce((s, e) => s + Math.max(0, e.amount), 0)
+  const savingsWithdrawn = realSavingsEvents.reduce((s, e) => s + Math.max(0, -e.amount), 0)
 
   const savingsByGoal = new Map<string, { earned: number; withdrawn: number }>()
   savingsEvents.forEach(e => {
@@ -601,7 +634,7 @@ export default function App() {
 
   const unassigned = savingsByGoal.get('')
   const goalRows: GoalRow[] = [
-    ...goals.slice().sort((a, b) => a.order - b.order)
+    ...goals.filter(g => !g.fulfilledAt).sort((a, b) => a.order - b.order)
       .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount)),
     // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
     // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
@@ -609,6 +642,22 @@ export default function App() {
       ? [rowOf('', '行き先なし', '🐷', '#94a3b8', 0)]
       : []),
   ]
+
+  // 達成済みウィッシュ（新しい順）。使った額は家計簿の記録を直していればその額を出す
+  const fulfilledWishes: FulfilledWish[] = goals
+    .filter((g): g is Goal & { fulfilledAt: string } => !!g.fulfilledAt)
+    .map(g => {
+      const entry = g.entryId ? entries.find(e => e.id === g.entryId) : undefined
+      return {
+        id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount,
+        fulfilledAt: g.fulfilledAt,
+        spentAmount: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
+        usedSavings: g.usedSavings ?? 0,
+        entryId: g.entryId ?? '',
+        entryExists: !!entry,
+      }
+    })
+    .sort((a, b) => b.fulfilledAt.localeCompare(a.fulfilledAt))
 
   return (
     <div className="app-shell">
@@ -629,6 +678,8 @@ export default function App() {
             onSaveGenre={saveGenre}
             onSaveTag={saveTag}
             onApplyWalletEdit={applyWalletEdit}
+            focusEntryId={ledgerFocusId}
+            onFocusHandled={() => setLedgerFocusId(null)}
           />
         )}
         {page === 'savings' && (
@@ -654,6 +705,8 @@ export default function App() {
             onSaveGenre={saveGenre}
             onWithdrawSavings={withdrawSavings}
             onFulfillWish={fulfillWish}
+            fulfilledWishes={fulfilledWishes}
+            onOpenLedgerEntry={openLedgerEntry}
           />
         )}
         {page === 'plans' && (
@@ -672,7 +725,7 @@ export default function App() {
             genres={genres}
             tags={tags}
             tasks={tasks}
-            savingsEvents={savingsEvents}
+            savingsEvents={realSavingsEvents}
           />
         )}
         {page === 'more' && (
