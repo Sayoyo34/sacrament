@@ -1455,7 +1455,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top));
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* スクロールバーが右上の角丸を四角く塗りつぶすので出さない（スクロールはできる） */
+  scrollbar-width: none;
 }
+
+.modal::-webkit-scrollbar { display: none; }
 
 .modal.shown { transform: translateY(0); }
 

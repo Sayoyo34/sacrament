@@ -31,6 +31,7 @@ export default function Sheet({
   const startY = useRef(0)
   const startTime = useRef(0)
   const closed = useRef(false)
+  const closing = useRef(false)   // 閉じる操作があったか。開く途中の shown=false と区別する
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
@@ -47,13 +48,17 @@ export default function Sheet({
 
   function requestClose() {
     if (closed.current) return
+    closing.current = true
+    // まだ開き切っていなければアニメーションを待たずに閉じる
+    if (!shown) { finish(); return }
     setDragY(null)
     setShown(false)
   }
 
-  // transitionend が来ないまま取り残されないよう、時間切れでも必ず閉じる
+  // transitionend が来ないまま取り残されないよう、時間切れでも必ず閉じる。
+  // 開く途中（描画が遅く shown がまだ false の間）に時間切れで閉じてしまわないよう、閉じる操作の後だけ数える
   useEffect(() => {
-    if (shown) return
+    if (shown || !closing.current) return
     const id = setTimeout(finish, 320)
     return () => clearTimeout(id)
   }, [shown])
@@ -99,7 +104,7 @@ export default function Sheet({
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
-        onTransitionEnd={e => { if (e.target === e.currentTarget && !shown) finish() }}
+        onTransitionEnd={e => { if (e.target === e.currentTarget && !shown && closing.current) finish() }}
       >
         {showHandle && <div className="modal-handle" />}
         {typeof children === 'function' ? children(requestClose) : children}
