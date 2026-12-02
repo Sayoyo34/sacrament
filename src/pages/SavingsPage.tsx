@@ -925,32 +925,33 @@ export default function SavingsPage({
           }}
           startInEdit={goalDraft.id === null}
         >
-          {goalRow && (
-            <button
-              style={{ width: '100%', marginBottom: '0.5rem', background: theme.accent }}
-              onClick={() => setFulfillGoalId(goalRow.id)}
-            >
-              <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> 達成（家計簿に記録）
+          {goalRow && goalRow.targetAmount > 0 && goalRow.kept >= goalRow.targetAmount && (
+            // 目標額に届いたときだけ、達成を目立たせて案内する
+            <button className="wish-reached" onClick={() => setFulfillGoalId(goalRow.id)}>
+              <span>
+                <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> 目標額に届きました！叶えましたか？
+              </span>
+              <span className="wish-reached-go">達成する ›</span>
             </button>
           )}
           {goalRow && (
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            // よく使う「貯金を追加」を主役にし、めったに使わない「達成」は下へ離して置く
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.75rem' }}>
+              <button
+                style={{ width: '100%', background: theme.accent }}
+                onClick={() => openAddSavings(goalRow.id)}
+              >
+                ＋ 貯金を追加
+              </button>
               {goalRow.kept > 0 && (
                 <button
                   className="btn-sub"
-                  style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                  style={{ width: '100%', border: '1px solid var(--accent)', color: 'var(--accent)' }}
                   onClick={() => setWithdrawGoalId(goalRow.id)}
                 >
                   － 取り崩す
                 </button>
               )}
-              <button
-                className="btn-sub"
-                style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
-                onClick={() => openAddSavings(goalRow.id)}
-              >
-                ＋ 貯金を追加
-              </button>
             </div>
           )}
 
@@ -987,6 +988,14 @@ export default function SavingsPage({
           </div>
 
           {goalRow && goalHistoryBlock(goalRow.id, goalHistory)}
+
+          {goalRow && (
+            <div className="wish-fulfill-area">
+              <button className="btn-sub wish-fulfill-btn" onClick={() => setFulfillGoalId(goalRow.id)}>
+                <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> このウィッシュを叶えた
+              </button>
+            </div>
+          )}
 
           {goalRow && (
             <button
