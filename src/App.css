@@ -1722,3 +1722,38 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   font-size: 0.8rem;
   color: var(--accent);
 }
+
+/* ── ウィッシュ一覧の1行（2段の格子で縦幅を詰める） ── */
+.wish-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 4px;
+}
+
+.wish-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wish-amount {
+  justify-self: end;
+  font-size: 0.72rem;
+  font-family: var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wish-grid .wish-bar { margin-top: 0; }
+
+.wish-pct {
+  justify-self: end;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-family: var(--mono);
+  white-space: nowrap;
+  line-height: 1;
+  min-height: 0.9rem;   /* 金額未定で％がない行も、ほかの行と同じ高さにする */
+}

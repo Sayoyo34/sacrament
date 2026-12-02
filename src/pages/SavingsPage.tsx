@@ -386,27 +386,31 @@ export default function SavingsPage({
     setSorting(false)
   }
 
+  /**
+   * ウィッシュ1行の中身。縦幅を詰めるため2段の格子にする。
+   * 上段: 名前 ｜ 貯めた額 / 金額　下段: 進み具合のバー ｜ ％
+   */
   function goalBody(g: GoalRow) {
     const ratio = g.targetAmount > 0 ? Math.min(1, g.kept / g.targetAmount) : 0
     return (
       <>
-        <span className="genre-dot" style={{ background: `${g.color}33`, width: 40, height: 40, fontSize: 20 }}>
+        <span className="genre-dot" style={{ background: `${g.color}33`, width: 32, height: 32, fontSize: 16 }}>
           {g.icon}
         </span>
-        <span className="row-main">
-          <span className="row-title">{g.name}</span>
-          <span className="row-sub">
+        <span className="row-main wish-grid">
+          <span className="row-title wish-name">{g.name}</span>
+          <span className="wish-amount">
             {g.targetAmount > 0
-              ? `${g.kept.toLocaleString()} / ${g.targetAmount.toLocaleString()}円`
-              : `${g.kept.toLocaleString()}円（金額未定）`}
+              ? `${g.kept.toLocaleString()} / ${g.targetAmount.toLocaleString()} 円`
+              : `${g.kept.toLocaleString()} 円（金額未定）`}
           </span>
-          <span className="bar">
+          <span className="bar wish-bar">
             <span className="bar-fill" style={{ width: `${ratio * 100}%`, background: g.color }} />
           </span>
+          <span className="wish-pct" style={{ color: readableColor(g.color) }}>
+            {g.targetAmount > 0 ? `${Math.round(ratio * 100)}%` : ''}
+          </span>
         </span>
-        {g.targetAmount > 0 && (
-          <span className="row-amount" style={{ color: readableColor(g.color) }}>{Math.round(ratio * 100)}%</span>
-        )}
       </>
     )
   }
@@ -666,7 +670,6 @@ export default function SavingsPage({
                       }}
                     >
                       {goalBody(g)}
-                      <span className="row-chevron">›</span>
                     </button>
                   </li>
                 ))}
