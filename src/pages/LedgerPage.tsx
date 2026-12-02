@@ -63,6 +63,9 @@ interface Props {
   onSaveGenre: (draft: LabelDraft) => string
   onSaveTag: (draft: LabelDraft) => string
   onApplyWalletEdit: (orderedIds: string[], removedIds: string[]) => void
+  /** ほかの画面から開きたい記録（達成済みウィッシュの「家計簿の記録を見る」など） */
+  focusEntryId?: string | null
+  onFocusHandled?: () => void
 }
 
 /** YYYY-MM-DD → 10/16 */
@@ -79,7 +82,7 @@ function shiftMonth(month: string, delta: number) {
 export default function LedgerPage({
   wallets, entries, planItems, genres, tags, totalBalance,
   onSaveEntry, onRemoveEntry, onSaveWallet, onRemoveWallet, onSettleCredit, onSaveGenre, onSaveTag,
-  onApplyWalletEdit,
+  onApplyWalletEdit, focusEntryId, onFocusHandled,
 }: Props) {
   const theme = themeOf('ledger')
   const [tab, setTab] = useState<Tab>('ledger')
@@ -171,6 +174,20 @@ export default function LedgerPage({
       planId: o.plan.id, planHint: o.plan.estimatedCost,
     })
   }
+
+  // ほかの画面から指定された記録を、その月に切り替えて開く
+  useEffect(() => {
+    if (!focusEntryId) return
+    const e = entries.find(x => x.id === focusEntryId)
+    if (e) {
+      setTab('ledger')
+      setMonth(monthOf(e.date))
+      setFilterTags([])
+      openEntry(e)
+    }
+    onFocusHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusEntryId])
 
   const filterNames = filterTags
     .map(id => tags.find(t => t.id === id)?.name)
