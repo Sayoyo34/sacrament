@@ -727,10 +727,7 @@ export default function SavingsPage({
               </>
             )}
 
-            <p className="summary" style={{ textAlign: 'center', padding: '1rem 0' }}>
-              欲しいもの・やりたいことは＋ボタンからメモできます。タップすると詳細からつもり貯金を追加でき、直近の記録も見られます。叶えたら詳細の「達成」で、家計簿への記録と貯金の取り崩しをまとめて行えます（叶えたものは下の「達成済み」に残ります）。
-              叶えたら残りがいくらになるかは「計算」タブ、記録の全体は「分析 &gt; 貯金履歴」から見られます
-            </p>
+            <div style={{ height: '1.5rem' }} />
           </>
         )}
       </div>
