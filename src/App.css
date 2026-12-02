@@ -1715,9 +1715,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 }
 
 /* 「達成済み」欄の下の「すべての履歴を見る」 */
+/* 右端は見出しの「ひらく／たたむ」ボタンの右端（.section-header の左右余白 0.25rem）にそろえる */
 .history-link {
   display: block;
-  margin: 0.4rem auto 0.25rem;
+  margin: 0.4rem 0.25rem 0.25rem auto;
   font-size: 0.8rem;
   color: var(--accent);
 }
