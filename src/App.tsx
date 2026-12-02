@@ -343,9 +343,14 @@ export default function App() {
       : t))
   }
 
+  /** タスクと貯めた記録の紐付けを外す。記録は消さない（取り崩し済みの分を消すと貯金額がマイナスになるため） */
+  function detachTaskEvents(ids: string[]) {
+    setSavingsEvents(prev => prev.map(e => ids.includes(e.taskId) ? { ...e, taskId: '' } : e))
+  }
+
   function removeTask(id: string) {
     setTasks(prev => prev.filter(t => t.id !== id))
-    setSavingsEvents(prev => prev.filter(e => e.taskId !== id))
+    detachTaskEvents([id])
   }
 
   function applyTaskEdit(orderedIds: string[], removedIds: string[]) {
@@ -354,9 +359,7 @@ export default function App() {
       const orderById = new Map(orderedIds.map((id, i) => [id, i]))
       return kept.map(t => orderById.has(t.id) ? { ...t, order: orderById.get(t.id)! } : t)
     })
-    if (removedIds.length) {
-      setSavingsEvents(prev => prev.filter(e => !removedIds.includes(e.taskId)))
-    }
+    if (removedIds.length) detachTaskEvents(removedIds)
   }
 
   function completeTask(id: string) {
@@ -374,13 +377,31 @@ export default function App() {
     }
   }
 
-  function uncompleteTask(id: string) {
+  /**
+   * 達成を取り消す。取り消せなかったときは理由を返す。
+   * 貯めた分がすでに取り崩されていて、消すと貯金額がマイナスになる場合は取り消さない
+   */
+  function uncompleteTask(id: string): string | null {
     const t = tasks.find(x => x.id === id)
-    if (!t) return
+    if (!t) return null
     const today = todayStr()
     // 一度きりは達成日がいつであれ取り消す。デイリーは今日の分だけ戻す
     const removedDate = t.repeat === 'daily' ? today : t.completedDates[t.completedDates.length - 1]
-    if (removedDate === undefined) return
+    if (removedDate === undefined) return null
+
+    const event = savingsEvents.find(e => e.taskId === id && e.date === removedDate)
+    if (event) {
+      const stat = savingsByGoal.get(event.goalId) ?? { earned: 0, withdrawn: 0 }
+      const kept = stat.earned - stat.withdrawn
+      if (kept - event.amount < 0) {
+        const goal = goals.find(g => g.id === event.goalId)
+        // 行き先なしになっているのは、たいてい達成・削除したウィッシュに貯めていた分
+        const why = goal
+          ? `「${goal.name}」からすでに取り崩されている`
+          : 'すでに取り崩し（ウィッシュの達成を含む）に使われている'
+        return `この達成で貯めた ${event.amount.toLocaleString()}円は、${why}ため取り消せません。`
+      }
+    }
 
     setTasks(prev => prev.map(x => x.id === id
       ? { ...x, completedDates: x.completedDates.filter(d => d !== removedDate) }
@@ -390,6 +411,7 @@ export default function App() {
       const idx = prev.findIndex(e => e.taskId === id && e.date === removedDate)
       return idx === -1 ? prev : prev.filter((_, i) => i !== idx)
     })
+    return null
   }
 
   // ── 手動の貯金（給料天引きなど、タスク以外で貯めた分） ──
@@ -465,6 +487,10 @@ export default function App() {
       walletId: d.walletId, genreId: d.genreId, tagIds: [], memo: '',
     })
     withdrawSavings(goal.id, d.amount, `${goal.name} を達成`)
+    // このウィッシュに貯めていたタスクは、選んだ次の貯金先へ付け替える（削除で「指定なし」に戻される前に）
+    if (d.nextGoalId !== goal.id) {
+      setTasks(prev => prev.map(t => t.goalId === goal.id ? { ...t, goalId: d.nextGoalId } : t))
+    }
     removeGoals([goal.id])
   }
 

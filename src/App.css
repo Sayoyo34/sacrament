@@ -1450,7 +1450,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   box-shadow: 0 -4px 24px rgba(0,0,0,0.15);
   transform: translateY(100%);
   transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+  /* 中身が長いとき（達成シートなど）に上端が画面外へはみ出さないよう、画面内に収めてシートの中でスクロールする */
+  box-sizing: border-box;
+  max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* スクロールバーが右上の角丸を四角く塗りつぶすので出さない（スクロールはできる） */
+  scrollbar-width: none;
 }
+
+.modal::-webkit-scrollbar { display: none; }
 
 .modal.shown { transform: translateY(0); }
 

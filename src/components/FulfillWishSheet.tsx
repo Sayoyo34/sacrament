@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Genre, GoalRow, Wallet } from '../types'
+import type { Genre, GoalRow, Task, Wallet } from '../types'
 import Sheet from './Sheet'
 import { GenreSelect } from './Pickers'
 import { todayStr, yen } from '../utils'
@@ -13,12 +13,18 @@ export interface FulfillDraft {
   date: string
   walletId: string
   genreId: string
+  /** このウィッシュに貯めていたタスクの、次の貯金先。'' = 指定なし */
+  nextGoalId: string
 }
 
 interface Props {
   goal: GoalRow
   wallets: Wallet[]
   genres: Genre[]
+  /** このウィッシュに貯めていて、これからも貯まるタスク（デイリーと未完了の一度きり） */
+  linkedTasks: Task[]
+  /** 次の貯金先として選べるほかのウィッシュ */
+  otherGoals: GoalRow[]
   accent: string
   onCreateGenre: (g: { name: string; color: string; icon: string }) => string
   onSubmit: (draft: FulfillDraft) => void
@@ -29,12 +35,12 @@ interface Props {
  * ウィッシュの「達成」。定期支出の記録と同じく、金額は登録した額を最初から入れておき、
  * 実際に払った額が違えばその場で書き換えてもらう
  */
-export default function FulfillWishSheet({ goal, wallets, genres, accent, onCreateGenre, onSubmit, onClose }: Props) {
+export default function FulfillWishSheet({ goal, wallets, genres, linkedTasks, otherGoals, accent, onCreateGenre, onSubmit, onClose }: Props) {
   // 金額が未定のウィッシュは、貯めた額を目安として入れておく
   const hint = goal.targetAmount > 0 ? goal.targetAmount : goal.kept
   const [draft, setDraft] = useState<FulfillDraft>({
     goalId: goal.id, label: goal.name, amount: hint, date: todayStr(),
-    walletId: wallets[0]?.id ?? '', genreId: '',
+    walletId: wallets[0]?.id ?? '', genreId: '', nextGoalId: '',
   })
   const [error, setError] = useState('')
   const today = todayStr()
@@ -130,6 +136,21 @@ export default function FulfillWishSheet({ goal, wallets, genres, accent, onCrea
                 />
               </div>
 
+              {linkedTasks.length > 0 && (
+                <div className="form-row" style={{ marginTop: '0.25rem' }}>
+                  <label htmlFor="fw-next">タスクの次の貯金先</label>
+                  <p className="summary" style={{ lineHeight: 1.7, marginBottom: '0.4rem' }}>
+                    このウィッシュに貯めているタスクが{linkedTasks.length}件あります
+                    （{linkedTasks.map(t => t.name).join('、')}）。
+                    達成後の貯金先を選んでください。
+                  </p>
+                  <select id="fw-next" value={draft.nextGoalId} onChange={e => setDraft({ ...draft, nextGoalId: e.target.value })}>
+                    <option value="">指定なし</option>
+                    {otherGoals.map(g => <option key={g.id} value={g.id}>{g.icon} {g.name}</option>)}
+                  </select>
+                </div>
+              )}
+
               <div className="stat-card" style={{ margin: '0.75rem 0', padding: '0.6rem 0.8rem', lineHeight: 1.8 }}>
                 <p className="summary">達成すると、まとめて次のことを行います。</p>
                 <p className="summary">・家計簿に支出 {yen(Math.max(0, draft.amount))} を記録</p>
@@ -140,6 +161,13 @@ export default function FulfillWishSheet({ goal, wallets, genres, accent, onCrea
                   </p>
                 )}
                 <p className="summary">・ウィッシュ「{goal.name}」を一覧から削除</p>
+                {linkedTasks.length > 0 && (
+                  <p className="summary">
+                    ・タスク{linkedTasks.length}件の貯金先を「
+                    {draft.nextGoalId ? otherGoals.find(g => g.id === draft.nextGoalId)?.name : '指定なし'}
+                    」に変更
+                  </p>
+                )}
               </div>
 
               <div className="form-actions">
