@@ -1770,7 +1770,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   z-index: 110;
 }
 
-/* ── ウィッシュ詳細：目標額に届いたときの案内と、下に離した「叶えた」ボタン ── */
+/* ── ウィッシュ詳細：目標額に届いたときの案内と、下に離した「叶えた」ボタン（削除との間に区切り線） ── */
 .wish-reached {
   display: flex;
   flex-direction: column;
@@ -1793,7 +1793,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 
 .wish-fulfill-area {
   margin-top: 1rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border);
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
 }
 
