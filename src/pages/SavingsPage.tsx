@@ -57,7 +57,8 @@ interface Props {
   onRemoveTask: (id: string) => void
   onApplyTaskEdit: (orderedIds: string[], removedIds: string[]) => void
   onCompleteTask: (id: string) => void
-  onUncompleteTask: (id: string) => void
+  /** 取り消せなかったときは理由を返す */
+  onUncompleteTask: (id: string) => string | null
   onSaveGoal: (draft: GoalDraft) => void
   onRemoveGoals: (ids: string[]) => void
   onApplyGoalEdit: (orderedIds: string[], removedIds: string[]) => void
@@ -95,6 +96,7 @@ export default function SavingsPage({
   const [reordering, setReordering] = useState<TaskRepeat | null>(null)
   const [showArchived, setShowArchived] = useState(false)             // 達成済みタスク欄
   const [confirmSave, setConfirmSave] = useState(false)
+  const [notice, setNotice] = useState('')   // 達成を取り消せなかった理由など
   const session = useEditSession<Task>()
 
   function startReorder(repeat: TaskRepeat, group: Task[]) {
@@ -273,7 +275,7 @@ export default function SavingsPage({
             <button
               className="check-btn on"
               style={{ background: theme.accent }}
-              onClick={() => onUncompleteTask(t.id)}
+              onClick={() => setNotice(onUncompleteTask(t.id) ?? '')}
               title={daily ? '本日分を取り消す' : '達成を取り消す'}
             >
               <PiCheck />
@@ -994,6 +996,8 @@ export default function SavingsPage({
             goal={row}
             wallets={wallets}
             genres={genres}
+            linkedTasks={tasks.filter(t => t.goalId === row.id && !(t.repeat === 'once' && isDone(t)))}
+            otherGoals={realGoals.filter(g => g.id !== row.id)}
             accent={theme.accent}
             onCreateGenre={g => onSaveGenre({ id: null, ...g })}
             onSubmit={d => { onFulfillWish(d); setFulfillGoalId(null); setGoalDraft(null) }}
@@ -1077,6 +1081,20 @@ export default function SavingsPage({
         </Sheet>
       )}
 
+      {notice && (
+        <Sheet onClose={() => setNotice('')} sheetClassName="modal">
+          {requestClose => (
+            <>
+              <div className="modal-title">取り消せません</div>
+              <p style={{ fontSize: '0.9rem', lineHeight: 1.7, marginBottom: '1.25rem', color: 'var(--text-h)' }}>{notice}</p>
+              <div className="form-actions">
+                <button style={{ background: theme.accent }} onClick={requestClose}>閉じる</button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
       {deleteGoal && (
         <ConfirmModal
           message={`ウィッシュ「${deleteGoal.name}」を削除します。貯めた ${yen(deleteGoal.kept)} は行き先なしとして残ります。よろしいですか？`}
@@ -1087,7 +1105,7 @@ export default function SavingsPage({
 
       {deleteTarget && (
         <ConfirmModal
-          message={`「${deleteTarget.name}」を削除します。貯めた分の記録も削除されます。よろしいですか？`}
+          message={`「${deleteTarget.name}」を削除します。貯めた分の記録とつもり貯金はそのまま残ります。よろしいですか？`}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => { onRemoveTask(deleteTarget.id); setDeleteTarget(null); setDraft(null) }}
         />
@@ -1095,7 +1113,7 @@ export default function SavingsPage({
 
       {confirmSave && (
         <ConfirmModal
-          message={`${session.removed.length}件のタスクを削除して並び順を保存します。それぞれで貯めた分の記録も消え、取り消せません。よろしいですか？`}
+          message={`${session.removed.length}件のタスクを削除して並び順を保存します。貯めた分の記録は残りますが、タスクは元に戻せません。よろしいですか？`}
           confirmText="保存する"
           onCancel={() => setConfirmSave(false)}
           onConfirm={commitReorder}
