@@ -947,8 +947,7 @@ export default function SavingsPage({
                 </button>
               )}
               <button
-                className="btn-sub"
-                style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
+                style={{ flex: 1, background: theme.accent, border: `1px solid ${theme.accent}` }}
                 onClick={() => openAddSavings(goalRow.id)}
               >
                 ＋ 貯金を追加
