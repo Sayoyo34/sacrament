@@ -92,3 +92,55 @@ export function Bars({ data, color, highlight }: {
     </div>
   )
 }
+
+export const INCOME_COLOR = '#38a169'
+export const EXPENSE_COLOR = '#e53e3e'
+
+export interface FlowPoint {
+  key: string
+  label: string
+  income: number
+  expense: number
+}
+
+/**
+ * 期間ごとの収入と支出を左右に並べた棒グラフ。
+ * 赤と緑は色覚によって見分けにくいので、並び順（収入が左）と凡例でも区別できるようにしている。
+ * 列をタップするとその期間を選ぶ。
+ */
+export function FlowBars({ data, highlight, onSelect }: {
+  data: FlowPoint[]
+  highlight?: string
+  onSelect?: (key: string) => void
+}) {
+  const max = Math.max(1, ...data.map(d => Math.max(d.income, d.expense)))
+
+  return (
+    <div className="flow-chart">
+      <div className="flow-legend">
+        <span><i style={{ background: INCOME_COLOR }} />収入</span>
+        <span><i style={{ background: EXPENSE_COLOR }} />支出</span>
+      </div>
+      <div className="bar-chart flow-bars">
+        {data.map(d => {
+          const dim = highlight !== undefined && highlight !== d.key
+          return (
+            <button
+              key={d.key}
+              type="button"
+              className={`bar-col flow-col${highlight === d.key ? " active" : ""}`}
+              title={`${d.label}　収入 ${d.income.toLocaleString()}円 ／ 支出 ${d.expense.toLocaleString()}円 ／ 収支 ${(d.income - d.expense).toLocaleString()}円`}
+              onClick={() => onSelect?.(d.key)}
+            >
+              <span className="bar-stack flow-pair" style={{ opacity: dim ? 0.4 : 1 }}>
+                <span className="flow-bar" style={{ height: `${(d.income / max) * 100}%`, background: INCOME_COLOR }} />
+                <span className="flow-bar" style={{ height: `${(d.expense / max) * 100}%`, background: EXPENSE_COLOR }} />
+              </span>
+              <span className="bar-label">{d.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
