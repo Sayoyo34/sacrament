@@ -1913,3 +1913,55 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .genre-entries .a { font-family: var(--mono); white-space: nowrap; }
 .flow-table td.remaining-negative { color: #e53e3e; }
 .flow-table td.remaining-positive { color: #38a169; }
+
+/* ── 分析：デイリーミッションのカレンダー ── */
+.habit-cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.habit-cal-head {
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--text);
+  padding-bottom: 2px;
+}
+.habit-cal-head.sun { color: #c05656; }
+.habit-cal-head.sat { color: #4f74b3; }
+.habit-cal-day {
+  aspect-ratio: 1;
+  border-radius: 9px;
+  border: 1.5px solid transparent;
+  background: var(--code-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+.habit-cal-day .n {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--text-h);
+  line-height: 1;
+}
+.habit-cal-day.today { border-color: var(--accent-border); }
+.habit-cal-day.today .n { font-weight: 700; }
+.habit-cal-day.future { opacity: 0.4; }
+.habit-cal-day .dots {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  align-items: center;
+}
+.habit-cal-day .dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.habit-cal-day .dots em {
+  font-style: normal;
+  font-size: 0.5rem;
+  color: var(--text);
+}

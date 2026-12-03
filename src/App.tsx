@@ -725,6 +725,7 @@ export default function App() {
             genres={genres}
             tags={tags}
             tasks={tasks}
+            goals={goals}
             savingsEvents={realSavingsEvents}
           />
         )}
