@@ -26,7 +26,8 @@ export default function App() {
   /** 達成済みウィッシュの詳細から「家計簿の記録を見る」で開く記録 */
   const [ledgerFocusId, setLedgerFocusId] = useState<string | null>(null)
 
-  const [wallets, setWallets] = useState<Wallet[]>(() => load('wallets', []))
+  // 古い版のデータで欄が欠けていても動くよう、読み込み時にも既定値を入れる
+  const [wallets, setWallets] = useState<Wallet[]>(() => load<Parameters<typeof normalizeWallet>[0][]>('wallets', []).map(normalizeWallet))
   const [entries, setEntries] = useState<LedgerEntry[]>(() => load('entries', []))
   const [planItems, setPlanItems] = useState<PlanItem[]>(() => load('planItems', []))
   const [tasks, setTasks] = useState<Task[]>(() => load('tasks', []))
@@ -237,14 +238,14 @@ export default function App() {
       setWallets(prev => [...prev, {
         id: generateId(), name: d.name, balance: d.balance,
         isCredit: d.isCredit, billingDay: d.billingDay, payFromWalletId: d.payFromWalletId,
-        closingDay: d.closingDay, payMonthOffset: d.payMonthOffset,
+        closingDay: d.closingDay, payMonthOffset: d.payMonthOffset, icon: d.icon, color: d.color,
       }])
       return
     }
     setWallets(prev => prev.map(w => w.id === d.id ? {
       ...w, name: d.name, balance: d.balance,
       isCredit: d.isCredit, billingDay: d.billingDay, payFromWalletId: d.payFromWalletId,
-      closingDay: d.closingDay, payMonthOffset: d.payMonthOffset,
+      closingDay: d.closingDay, payMonthOffset: d.payMonthOffset, icon: d.icon, color: d.color,
     } : w))
   }
 
@@ -336,12 +337,12 @@ export default function App() {
       const order = tasks.reduce((m, t) => Math.max(m, t.order), -1) + 1
       setTasks(prev => [...prev, {
         id: generateId(), name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat,
-        timerMinutes: minutes, completedDates: [], genreId: d.genreId, goalId: d.goalId, order,
+        timerMinutes: minutes, completedDates: [], icon: d.icon, color: d.color, goalId: d.goalId, order,
       }])
       return
     }
     setTasks(prev => prev.map(t => t.id === d.id
-      ? { ...t, name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat, timerMinutes: minutes, genreId: d.genreId, goalId: d.goalId }
+      ? { ...t, name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat, timerMinutes: minutes, icon: d.icon, color: d.color, goalId: d.goalId }
       : t))
   }
 
@@ -530,7 +531,7 @@ export default function App() {
   function saveGenre(d: LabelDraft): string {
     if (d.id === null) {
       const id = generateId()
-      setGenres(prev => [...prev, { id, name: d.name, color: d.color, icon: d.icon || '📦' }])
+      setGenres(prev => [...prev, { id, name: d.name, color: d.color, icon: d.icon || '📦', kind: d.genreKind ?? 'expense' }])
       return id
     }
     setGenres(prev => prev.map(g => g.id === d.id ? { ...g, name: d.name, color: d.color, icon: d.icon || '📦' } : g))
@@ -542,7 +543,6 @@ export default function App() {
   function unassignGenres(ids: string[]) {
     setEntries(prev => prev.map(e => ids.includes(e.genreId) ? { ...e, genreId: '' } : e))
     setPlanItems(prev => prev.map(p => ids.includes(p.genreId) ? { ...p, genreId: '' } : p))
-    setTasks(prev => prev.map(t => ids.includes(t.genreId) ? { ...t, genreId: '' } : t))
   }
 
   function removeGenres(ids: string[]) {

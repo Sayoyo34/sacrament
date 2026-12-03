@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
-  PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiSquaresFour, PiTarget, PiTimer,
+  PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTarget, PiTimer,
 } from 'react-icons/pi'
 import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
 import Sheet from '../components/Sheet'
-import { GenreDot, GenreSelect } from '../components/Pickers'
 import type { LabelDraft } from '../components/LabelListPage'
 import EditableList, { EditToolbar, ReorderButton, type EditRow } from '../components/EditableList'
 import TimerOverlay from '../components/TimerOverlay'
@@ -33,7 +32,8 @@ interface TaskDraft {
   repeat: TaskRepeat
   useTimer: boolean
   timerMinutes: number
-  genreId: string
+  icon: string   // '' = 既定のアイコン
+  color: string  // '' = テーマ色
   goalId: string
 }
 
@@ -194,6 +194,11 @@ export default function SavingsPage({
   // 実際の所持金のうち、つもり貯金として取り置いていない分
   const freeBalance = totalBalance - savingsKept
 
+  /** タスクのアイコン。選んでいなければタイマーの有無で既定のものを出す */
+  function taskIcon(t: Task) {
+    return t.icon || (TIMER_ENABLED && t.timerMinutes > 0 ? <PiTimer /> : <PiClipboardText />)
+  }
+
   function isDone(t: Task) {
     return t.repeat === 'daily' ? t.completedDates.includes(today) : t.completedDates.length > 0
   }
@@ -210,14 +215,14 @@ export default function SavingsPage({
 
   function openNew() {
     setTaskError('')
-    setDraft({ id: null, name: '', bonusAmount: 0, repeat: 'once', useTimer: false, timerMinutes: 25, genreId: '', goalId: '' })
+    setDraft({ id: null, name: '', bonusAmount: 0, repeat: 'once', useTimer: false, timerMinutes: 25, icon: '', color: '', goalId: '' })
   }
 
   function openTask(t: Task) {
     setTaskError('')
     setDraft({
       id: t.id, name: t.name, bonusAmount: t.bonusAmount, repeat: t.repeat,
-      useTimer: t.timerMinutes > 0, timerMinutes: t.timerMinutes || 25, genreId: t.genreId, goalId: t.goalId,
+      useTimer: t.timerMinutes > 0, timerMinutes: t.timerMinutes || 25, icon: t.icon, color: t.color, goalId: t.goalId,
     })
   }
 
@@ -252,7 +257,9 @@ export default function SavingsPage({
     const daily = t.repeat === 'daily'
     return (
       <>
-        <GenreDot genres={genres} genreId={t.genreId} fallback={TIMER_ENABLED && t.timerMinutes > 0 ? <PiTimer /> : <PiClipboardText />} size={28} />
+        <span className="genre-dot" style={{ background: t.color ? `${t.color}33` : theme.soft, width: 28, height: 28, fontSize: 14 }}>
+          {taskIcon(t)}
+        </span>
         <span className="row-inline">
           <span className={`row-title${done && !daily ? ' struck' : ''}`}>{t.name}</span>
           {TIMER_ENABLED && t.timerMinutes > 0 && <span className="row-chip">⏱{t.timerMinutes}分</span>}
@@ -484,11 +491,10 @@ export default function SavingsPage({
   }
 
   const taskHistory: HistoryItem[] = archived.map(t => {
-    const genre = genres.find(g => g.id === t.genreId)
     return {
       id: t.id, date: doneDate(t),
-      icon: genre?.icon ?? <PiClipboardText />,
-      iconBg: genre ? `${genre.color}33` : theme.soft,
+      icon: taskIcon(t),
+      iconBg: t.color ? `${t.color}33` : theme.soft,
       title: t.name, amount: earnedOn(t, doneDate(t)),
       onClick: () => openTask(t),
     }
@@ -544,8 +550,12 @@ export default function SavingsPage({
   }
 
   const timerTask = tasks.find(t => t.id === timer?.taskId)
-  const timerGenre = genres.find(g => g.id === timerTask?.genreId)
-  const draftGenre = genres.find(g => g.id === draft?.genreId)
+  // アイコン・色を選ぶシートは、ウィッシュとタスクの詳細で共用する（同時には開かない）
+  const look = goalDraft
+    ? { icon: goalDraft.icon, color: goalDraft.color, set: (v: { icon?: string; color?: string }) => setGoalDraft({ ...goalDraft, ...v }) }
+    : draft
+      ? { icon: draft.icon, color: draft.color, set: (v: { icon?: string; color?: string }) => setDraft({ ...draft, ...v }) }
+      : null
   // 達成済みの一度きりタスクは見るだけ。貯めた記録と食い違わないよう、直すなら達成を取り消してから
   const draftTask = draft?.id ? tasks.find(t => t.id === draft.id) : undefined
   const draftLocked = !!draftTask && draftTask.repeat === 'once' && isDone(draftTask)
@@ -563,7 +573,7 @@ export default function SavingsPage({
           remaining={timer.remaining}
           totalSeconds={timer.totalSeconds}
           paused={paused}
-          accent={timerGenre?.color ?? theme.accent}
+          accent={timerTask.color ? readableColor(timerTask.color) : theme.accent}
           soft={theme.soft}
           onTogglePause={() => setPaused(p => !p)}
           onCancel={() => { setTimer(null); setPaused(false) }}
@@ -781,12 +791,15 @@ export default function SavingsPage({
 
       {draft && (
         <DetailModal
-          icon={draftGenre?.icon ?? (TIMER_ENABLED && draft.useTimer ? <PiTimer /> : <PiClipboardText />)}
-          color={draftGenre ? `${draftGenre.color}55` : theme.soft}
+          icon={draft.icon || (TIMER_ENABLED && draft.useTimer ? <PiTimer /> : <PiClipboardText />)}
+          color={draft.color ? `${draft.color}55` : theme.soft}
+          accent={draft.color ? readableColor(draft.color) : undefined}
           name={draft.name}
           onNameChange={v => setDraft({ ...draft, name: v })}
           namePlaceholder="例: 部屋の掃除"
-          onClose={() => { setDraft(null); setTaskError('') }}
+          onClose={() => { setDraft(null); setTaskError(''); setPickIcon(false); setPickColor(false) }}
+          onEditIcon={draftLocked ? undefined : () => setPickIcon(true)}
+          onEditColor={draftLocked ? undefined : () => setPickColor(true)}
           onSave={draftLocked ? undefined : saveTask}
           startInEdit={draft.id === null}
           error={taskError}
@@ -856,21 +869,6 @@ export default function SavingsPage({
               />
             </DetailRow>
           )}
-
-          <DetailRow
-            icon={<PiSquaresFour />}
-            label="ジャンル"
-            value={
-              <ReadValue muted={!draftGenre}>
-                {draftGenre ? `${draftGenre.icon} ${draftGenre.name}` : '未設定'}
-              </ReadValue>
-            }
-          >
-            <GenreSelect
-              genres={genres} value={draft.genreId} onChange={v => setDraft({ ...draft, genreId: v })}
-              accent={theme.accent} onCreate={g => onSaveGenre({ id: null, ...g })}
-            />
-          </DetailRow>
 
           <DetailRow
             icon={<PiTarget />}
@@ -1012,14 +1010,14 @@ export default function SavingsPage({
         </DetailModal>
       )}
 
-      {pickIcon && goalDraft && (
+      {pickIcon && look && (
         <Sheet onClose={() => setPickIcon(false)} sheetClassName="modal">
           {requestClose => (
             <>
               <div className="modal-title">アイコンを選ぶ</div>
               <IconSwatches
-                value={goalDraft.icon}
-                onChange={icon => setGoalDraft({ ...goalDraft, icon })}
+                value={look.icon}
+                onChange={icon => look.set({ icon })}
                 accent={theme.accent}
               />
               <div className="form-actions">
@@ -1030,12 +1028,12 @@ export default function SavingsPage({
         </Sheet>
       )}
 
-      {pickColor && goalDraft && (
+      {pickColor && look && (
         <Sheet onClose={() => setPickColor(false)} sheetClassName="modal">
           {requestClose => (
             <>
               <div className="modal-title">背景の色を選ぶ</div>
-              <ColorSwatches value={goalDraft.color} onChange={color => setGoalDraft({ ...goalDraft, color })} />
+              <ColorSwatches value={look.color} onChange={color => look.set({ color })} allowDefault={!goalDraft} />
               <div className="form-actions">
                 <button className="btn-sub" onClick={requestClose}>閉じる</button>
               </div>
@@ -1221,11 +1219,11 @@ export default function SavingsPage({
           <FulfillWishSheet
             goal={row}
             wallets={wallets}
-            genres={genres}
+            genres={genres.filter(g => g.kind === 'expense')}
             linkedTasks={tasks.filter(t => t.goalId === row.id && !(t.repeat === 'once' && isDone(t)))}
             otherGoals={realGoals.filter(g => g.id !== row.id)}
             accent={theme.accent}
-            onCreateGenre={g => onSaveGenre({ id: null, ...g })}
+            onCreateGenre={g => onSaveGenre({ id: null, ...g, genreKind: 'expense' })}
             onSubmit={d => { onFulfillWish(d); setFulfillGoalId(null); setGoalDraft(null) }}
             onClose={() => setFulfillGoalId(null)}
           />

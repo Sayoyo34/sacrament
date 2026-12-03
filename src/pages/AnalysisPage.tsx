@@ -1,18 +1,21 @@
 import { useState } from 'react'
-import { PiClipboardText, PiPiggyBank, PiQuestion, PiScissors } from 'react-icons/pi'
+import { PiCaretLeft, PiCaretRight, PiClipboardText, PiPiggyBank, PiQuestion, PiScissors } from 'react-icons/pi'
 import type { Genre, LedgerEntry, SavingsEvent, Tag, Task } from '../types'
 import TopTabs from '../components/TopTabs'
 import { useSwipeTabs } from '../useSwipeNav'
-import { Bars, Donut, type Slice } from '../components/Charts'
+import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, type Slice } from '../components/Charts'
 import { TagFilter } from '../components/Pickers'
 import { readableColor } from '../palette'
 import { themeOf } from '../theme'
 import { byNewest, daysCounted, matchesTags, monthLabel, monthOf, recentMonths, thisMonth, yearOf } from '../utils'
 
-type Tab = 'expense' | 'savings'
+type Tab = 'balance' | 'savings'
 type Span = 'month' | 'year' | 'all'
+type Kind = 'expense' | 'income'
 
 const UNSET_COLOR = '#a8a29e'
+/** ジャンルを開いたときに並べる明細の上限 */
+const GENRE_ENTRY_LIMIT = 10
 
 interface Props {
   entries: LedgerEntry[]
@@ -22,14 +25,40 @@ interface Props {
   savingsEvents: SavingsEvent[]
 }
 
+/** YYYY-MM を n か月ずらす */
+function shiftMonth(month: string, n: number) {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+/** 収入と支出の合計。振替は呼び出し側で除いておく */
+function sumFlow(list: LedgerEntry[]) {
+  let income = 0
+  let expense = 0
+  for (const e of list) {
+    if (e.amount > 0) income += e.amount
+    else expense += -e.amount
+  }
+  return { income, expense, balance: income - expense }
+}
+
+/** 符号つきの金額。マイナスは全角の − で揃える */
+function signed(n: number) {
+  if (n === 0) return '±0円'
+  return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString()}円`
+}
+
 export default function AnalysisPage({ entries, genres, tags, tasks, savingsEvents }: Props) {
   const theme = themeOf('analysis')
-  const [tab, setTab] = useState<Tab>('expense')
-  const swipe = useSwipeTabs(['expense', 'savings'] as const, tab, setTab)
+  const [tab, setTab] = useState<Tab>('balance')
+  const swipe = useSwipeTabs(['balance', 'savings'] as const, tab, setTab)
   const [month, setMonth] = useState(thisMonth())
   const [span, setSpan] = useState<Span>('month')
   const [year, setYear] = useState(yearOf(thisMonth()))
   const [filterTags, setFilterTags] = useState<string[]>([])
+  const [kind, setKind] = useState<Kind>('expense')
+  const [openGenre, setOpenGenre] = useState<string | null>(null)
 
   // 記録のある月＋今月を選択肢にする
   const monthOptions = Array.from(
@@ -53,27 +82,59 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
     .map(n => `#${n}`)
     .join(' ')
 
-  // ── 支出分析：ジャンル別の内訳 ──
-  // 口座間の振替（クレカの引き落としなど）は実際の買い物ではないため集計から外す
-  const scopedExpenses = entries.filter(e => inSpan(e.date) && e.amount < 0 && !e.transfer && matchesTags(e.tagIds, filterTags))
-  const expenseTotal = scopedExpenses.reduce((s, e) => s + Math.abs(e.amount), 0)
+  // ── 収支 ──
+  // 口座間の振替（クレカの引き落としなど）は実際の出入りではないため集計から外す
+  const flows = entries.filter(e => !e.transfer && matchesTags(e.tagIds, filterTags))
+  const current = sumFlow(flows.filter(e => inSpan(e.date)))
+
+  // 前の期間との比較。全期間には前がない
+  const prevKey = span === 'month' ? shiftMonth(month, -1) : span === 'year' ? String(Number(year) - 1) : ''
+  const prevFlow = span === 'all'
+    ? null
+    : sumFlow(flows.filter(e => (span === 'month' ? monthOf(e.date) : yearOf(e.date)) === prevKey))
+  const prev = prevFlow && (prevFlow.income > 0 || prevFlow.expense > 0) ? prevFlow : null
+  const prevName = span === 'month' ? '前月' : '前年'
+
+  // 推移：月表示は選んだ月までの12か月、年表示はその年の1〜12月、全期間は年ごと
+  const trendKeys = span === 'month'
+    ? Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11))
+    : span === 'year'
+      ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
+      : [...yearOptions].reverse()
+  const keyOf = (date: string) => (span === 'all' ? yearOf(date) : monthOf(date))
+  const trend: FlowPoint[] = trendKeys.map(k => {
+    const f = sumFlow(flows.filter(e => keyOf(e.date) === k))
+    const label = span === 'all'
+      ? `${k}年`
+      : span === 'month' && (k.endsWith('-01') || k === trendKeys[0])
+        ? `${k.slice(2, 4)}/${Number(k.split('-')[1])}`
+        : `${Number(k.split('-')[1])}月`
+    return { key: k, label, income: f.income, expense: f.expense }
+  })
+  const trendTotal = trend.reduce((s, t) => ({ income: s.income + t.income, expense: s.expense + t.expense }), { income: 0, expense: 0 })
+  const isFuture = (k: string) => span !== 'all' && k > thisMonth()
+  const rowLabel = (k: string) => (span === 'all' ? `${k}年` : span === 'year' ? `${Number(k.split('-')[1])}月` : monthLabel(k))
+
+  /** 推移の列や表の行を選んだら、その期間に絞り込む */
+  function selectPeriod(k: string) {
+    if (span === 'all') {
+      setSpan('year')
+      setYear(k)
+    } else {
+      setSpan('month')
+      setMonth(k)
+    }
+    setOpenGenre(null)
+  }
+
+  // ── 内訳：ジャンル別（支出／収入） ──
+  const scopedKind = flows.filter(e => inSpan(e.date) && (kind === 'expense' ? e.amount < 0 : e.amount > 0))
+  const kindTotal = kind === 'expense' ? current.expense : current.income
 
   const byGenre = new Map<string, number>()
-  scopedExpenses.forEach(e => {
+  scopedKind.forEach(e => {
     byGenre.set(e.genreId, (byGenre.get(e.genreId) ?? 0) + Math.abs(e.amount))
   })
-
-  // タグ別の合計。1件が複数タグを持つため合計は支出総額と一致しない
-  const spanExpenses = entries.filter(e => inSpan(e.date) && e.amount < 0 && !e.transfer)
-  const byTag = tags
-    .map(t => ({
-      tag: t,
-      value: spanExpenses
-        .filter(e => e.tagIds.includes(t.id))
-        .reduce((s, e) => s + Math.abs(e.amount), 0),
-    }))
-    .filter(x => x.value > 0)
-    .sort((a, b) => b.value - a.value)
 
   const slices: Slice[] = [...byGenre.entries()]
     .map(([genreId, value]) => {
@@ -86,6 +147,25 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
         color: g?.color ?? UNSET_COLOR,
       }
     })
+    .sort((a, b) => b.value - a.value)
+
+  function genreEntries(sliceId: string) {
+    const genreId = sliceId === 'unset' ? '' : sliceId
+    return scopedKind
+      .filter(e => e.genreId === genreId)
+      .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+  }
+
+  // タグ別の合計（支出のみ）。1件が複数タグを持つため合計は支出総額と一致しない
+  const spanExpenses = entries.filter(e => inSpan(e.date) && e.amount < 0 && !e.transfer)
+  const byTag = tags
+    .map(t => ({
+      tag: t,
+      value: spanExpenses
+        .filter(e => e.tagIds.includes(t.id))
+        .reduce((s, e) => s + Math.abs(e.amount), 0),
+    }))
+    .filter(x => x.value > 0)
     .sort((a, b) => b.value - a.value)
 
   // ── 貯金履歴：月別の貯めた額 ──
@@ -124,12 +204,22 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
     .filter(t => t.repeat === 'daily')
     .map(t => {
       const done = t.completedDates.filter(d => monthOf(d) === month).length
-      const g = genres.find(x => x.id === t.genreId)
-      const color = g?.color ?? theme.accent
-      // テーマ色は既に読みやすい濃さだが、ジャンル色は薄い場合があるので文字用は別に用意する
-      return { task: t, done, rate: denominator > 0 ? done / denominator : 0, color, textColor: g ? readableColor(color) : color }
+      const color = t.color || theme.accent
+      // テーマ色は既に読みやすい濃さだが、タスクの色は薄い場合があるので文字用は別に用意する
+      return { task: t, done, rate: denominator > 0 ? done / denominator : 0, color, textColor: t.color ? readableColor(color) : color }
     })
     .sort((a, b) => b.rate - a.rate)
+
+  // 期間の前後移動。選択肢は記録のある期間なので、その並びの中で動かす（並びは新しい順）
+  const navList = span === 'month' ? monthOptions : yearOptions
+  const navIndex = navList.indexOf(span === 'month' ? month : year)
+  function step(dir: -1 | 1) {
+    const next = navList[navIndex - dir]
+    if (!next) return
+    if (span === 'month') setMonth(next)
+    else setYear(next)
+    setOpenGenre(null)
+  }
 
   const spanPicker = (
     <div className="span-picker">
@@ -138,23 +228,34 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
         <button className={span !== 'year' ? 'btn-sub' : ''} style={span === 'year' ? { background: theme.accent } : undefined} onClick={() => setSpan('year')}>年</button>
         <button className={span !== 'all' ? 'btn-sub' : ''} style={span === 'all' ? { background: theme.accent } : undefined} onClick={() => setSpan('all')}>全期間</button>
       </div>
-      {span === 'month' && (
-        <select value={month} onChange={e => setMonth(e.target.value)}>
-          {monthOptions.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
-        </select>
-      )}
-      {span === 'year' && (
-        <select value={year} onChange={e => setYear(e.target.value)}>
-          {yearOptions.map(y => <option key={y} value={y}>{y}年</option>)}
-        </select>
+      {span !== 'all' && (
+        <div className="period-nav">
+          <button className="btn-sub nav-arrow" aria-label="前へ" disabled={navIndex < 0 || navIndex >= navList.length - 1} onClick={() => step(-1)}>
+            <PiCaretLeft />
+          </button>
+          {span === 'month' ? (
+            <select value={month} onChange={e => { setMonth(e.target.value); setOpenGenre(null) }}>
+              {monthOptions.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+          ) : (
+            <select value={year} onChange={e => { setYear(e.target.value); setOpenGenre(null) }}>
+              {yearOptions.map(y => <option key={y} value={y}>{y}年</option>)}
+            </select>
+          )}
+          <button className="btn-sub nav-arrow" aria-label="次へ" disabled={navIndex <= 0} onClick={() => step(1)}>
+            <PiCaretRight />
+          </button>
+        </div>
       )}
     </div>
   )
 
+  const hasFlow = current.income > 0 || current.expense > 0
+
   return (
     <div className="page">
       <TopTabs
-        tabs={[{ id: 'expense' as Tab, label: '支出分析' }, { id: 'savings' as Tab, label: '貯金履歴' }]}
+        tabs={[{ id: 'balance' as Tab, label: '収支分析' }, { id: 'savings' as Tab, label: '貯金履歴' }]}
         active={tab}
         onChange={setTab}
         accent={theme.accent}
@@ -162,35 +263,110 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
       />
 
       <div className="page-scroll" {...swipe}>
-        {tab === 'expense' ? (
+        {tab === 'balance' ? (
           <>
             {spanPicker}
             <TagFilter tags={tags} selected={filterTags} onChange={setFilterTags} />
 
-            {expenseTotal === 0 ? (
+            <div className="card balance-card">
+              <div className="balance-label">{filterNames ? `${spanLabel}・${filterNames}` : spanLabel}の収支</div>
+              <div className={`balance-main ${current.balance < 0 ? 'remaining-negative' : current.balance > 0 ? 'remaining-positive' : ''}`}>
+                {signed(current.balance)}
+              </div>
+              <div className="balance-delta">
+                {prev ? `${prevName}の収支 ${signed(prev.balance)}` : span === 'all' ? '記録のある全期間の合計' : `${prevName}の記録はありません`}
+              </div>
+              <div className="balance-split">
+                <div>
+                  <div className="k"><i style={{ background: INCOME_COLOR }} />収入</div>
+                  <div className="v">{current.income.toLocaleString()}円</div>
+                  {prev && <div className="d">{prevName}比 {signed(current.income - prev.income)}</div>}
+                </div>
+                <div>
+                  <div className="k"><i style={{ background: EXPENSE_COLOR }} />支出</div>
+                  <div className="v">{current.expense.toLocaleString()}円</div>
+                  {prev && <div className="d">{prevName}比 {signed(current.expense - prev.expense)}</div>}
+                </div>
+              </div>
+            </div>
+
+            <div className="section-header">
+              <h3>{span === 'month' ? '12か月の推移' : span === 'year' ? `${year}年の月別` : '年別の推移'}</h3>
+            </div>
+            <div className="card">
+              <FlowBars data={trend} highlight={span === 'month' ? month : undefined} onSelect={selectPeriod} />
+            </div>
+            <div className="card">
+              <table className="flow-table">
+                <thead>
+                  <tr><th>{span === 'all' ? '年' : '月'}</th><th>収入</th><th>支出</th><th>収支</th></tr>
+                </thead>
+                <tbody>
+                  {[...trend].reverse().map(t => {
+                    const empty = t.income === 0 && t.expense === 0
+                    const b = t.income - t.expense
+                    return (
+                      <tr key={t.key} className={span === 'month' && t.key === month ? 'selected' : ''} onClick={() => selectPeriod(t.key)}>
+                        <td>{rowLabel(t.key)}</td>
+                        {empty ? (
+                          <><td>—</td><td>—</td><td>{isFuture(t.key) ? '' : '—'}</td></>
+                        ) : (
+                          <>
+                            <td>{t.income.toLocaleString()}</td>
+                            <td>{t.expense.toLocaleString()}</td>
+                            <td className={b < 0 ? 'remaining-negative' : 'remaining-positive'}>{b < 0 ? '−' : '+'}{Math.abs(b).toLocaleString()}</td>
+                          </>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>合計</td>
+                    <td>{trendTotal.income.toLocaleString()}</td>
+                    <td>{trendTotal.expense.toLocaleString()}</td>
+                    <td className={trendTotal.income - trendTotal.expense < 0 ? 'remaining-negative' : 'remaining-positive'}>
+                      {trendTotal.income - trendTotal.expense < 0 ? '−' : '+'}{Math.abs(trendTotal.income - trendTotal.expense).toLocaleString()}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="section-header"><h3>{spanLabel}の内訳</h3></div>
+            <div className="type-toggle" style={{ marginBottom: '0.75rem' }}>
+              <button className={kind !== 'expense' ? 'btn-sub' : ''} style={kind === 'expense' ? { background: theme.accent } : undefined} onClick={() => { setKind('expense'); setOpenGenre(null) }}>主な出費先</button>
+              <button className={kind !== 'income' ? 'btn-sub' : ''} style={kind === 'income' ? { background: theme.accent } : undefined} onClick={() => { setKind('income'); setOpenGenre(null) }}>収入の内訳</button>
+            </div>
+
+            {kindTotal === 0 ? (
               <p className="empty-hint">
                 {filterTags.length > 0
-                  ? <>絞り込みに一致する支出がありません<br />タグを外すと全件集計されます</>
-                  : <>{spanLabel}の支出がありません<br />家計簿に記録すると集計されます</>}
+                  ? <>絞り込みに一致する{kind === 'expense' ? '支出' : '収入'}がありません<br />タグを外すと全件集計されます</>
+                  : !hasFlow
+                    ? <>{spanLabel}の記録がありません<br />家計簿に記録すると集計されます</>
+                    : <>{spanLabel}の{kind === 'expense' ? '支出' : '収入'}はありません</>}
               </p>
             ) : (
               <>
                 <div className="chart-wrap">
-                  <Donut slices={slices} total={expenseTotal} caption={filterNames || spanLabel} />
+                  <Donut slices={slices} total={kindTotal} caption={`${filterNames || spanLabel}の${kind === 'expense' ? '支出' : '収入'}`} />
                 </div>
 
-                <div className="section-header"><h3>ジャンル別の内訳</h3></div>
                 <ul className="item-list">
-                  {slices.map(s => {
-                    const pct = Math.round((s.value / expenseTotal) * 100)
+                  {slices.map((s, i) => {
+                    const pct = Math.round((s.value / kindTotal) * 100)
+                    const open = openGenre === s.id
+                    const list = open ? genreEntries(s.id) : []
                     return (
                       <li key={s.id}>
-                        <div className="row-card" style={{ cursor: 'default' }}>
+                        <button className="row-card" aria-expanded={open} onClick={() => setOpenGenre(open ? null : s.id)}>
                           <span className="genre-dot" style={{ background: `${s.color}33`, width: 34, height: 34, fontSize: 17 }}>
                             {s.icon}
                           </span>
                           <span className="row-main">
-                            <span className="row-title">{s.name}</span>
+                            <span className="row-title">{i + 1}. {s.name}</span>
                             <span className="bar">
                               <span className="bar-fill" style={{ width: `${pct}%`, background: s.color }} />
                             </span>
@@ -199,15 +375,28 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                             <span className="row-amount">{s.value.toLocaleString()}円</span>
                             <span className="row-amount" style={{ color: readableColor(s.color), fontSize: '0.8rem' }}>{pct}%</span>
                           </span>
-                        </div>
+                        </button>
+                        {open && (
+                          <ul className="genre-entries">
+                            {list.slice(0, GENRE_ENTRY_LIMIT).map(e => (
+                              <li key={e.id}>
+                                <span className="t">{e.label}<span className="s">{e.date.slice(5).replace('-', '/')}</span></span>
+                                <span className="a">{Math.abs(e.amount).toLocaleString()}円</span>
+                              </li>
+                            ))}
+                            {list.length > GENRE_ENTRY_LIMIT && (
+                              <li><span className="s">ほか {list.length - GENRE_ENTRY_LIMIT}件</span></li>
+                            )}
+                          </ul>
+                        )}
                       </li>
                     )
                   })}
                 </ul>
 
-                {byTag.length > 0 && filterTags.length === 0 && (
+                {kind === 'expense' && byTag.length > 0 && filterTags.length === 0 && (
                   <>
-                    <div className="section-header"><h3>タグ別の合計</h3></div>
+                    <div className="section-header"><h3>タグ別の支出</h3></div>
                     <ul className="item-list">
                       {byTag.map(({ tag, value }) => (
                         <li key={tag.id}>
@@ -229,12 +418,12 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                     </p>
                   </>
                 )}
-
-                <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
-                  収入は集計に含めていません
-                </p>
               </>
             )}
+
+            <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
+              口座間の振替（クレカの引き落としなど）は集計に含めていません
+            </p>
           </>
         ) : (
           <>
@@ -295,7 +484,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                   <li key={task.id}>
                     <div className="row-card" style={{ cursor: 'default' }}>
                       <span className="genre-dot" style={{ background: `${color}33`, width: 34, height: 34, fontSize: 17 }}>
-                        {genres.find(g => g.id === task.genreId)?.icon ?? <PiClipboardText />}
+                        {task.icon || <PiClipboardText />}
                       </span>
                       <span className="row-main">
                         <span className="row-title">{task.name}</span>

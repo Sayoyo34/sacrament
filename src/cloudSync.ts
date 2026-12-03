@@ -1,5 +1,6 @@
 import type { Genre, Goal, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
 import { supabase } from './supabaseClient'
+import { normalizeAppData } from './normalize'
 
 export interface AppData {
   wallets: Wallet[]
@@ -115,7 +116,9 @@ export async function pullCloudState(userId: string): Promise<AppData | null> {
     .eq('user_id', userId)
     .maybeSingle()
   if (error) throw error
-  return (data?.data as AppData | undefined) ?? null
+  const cloud = data?.data as AppData | undefined
+  // 古い版のアプリから送られた形でも、この版の形にそろえてから比べる
+  return cloud ? normalizeAppData(cloud) : null
 }
 
 export async function pushCloudState(userId: string, data: AppData) {
@@ -134,7 +137,7 @@ export function subscribeCloudState(userId: string, onChange: (data: AppData) =>
       payload => {
         const row = payload.new as { data: AppData; client_id?: string }
         if (row.client_id === clientId()) return
-        onChange(row.data)
+        onChange(normalizeAppData(row.data))
       },
     )
     .subscribe()

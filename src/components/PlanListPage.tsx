@@ -255,8 +255,8 @@ export default function PlanListPage({
             }
           >
             <GenreSelect
-              genres={genres} value={editing.genreId} onChange={v => setEditing({ ...editing, genreId: v })}
-              accent={accent} onCreate={g => onSaveGenre({ id: null, ...g })}
+              genres={genres.filter(g => g.kind === 'expense')} value={editing.genreId} onChange={v => setEditing({ ...editing, genreId: v })}
+              accent={accent} onCreate={g => onSaveGenre({ id: null, ...g, genreKind: 'expense' })}
             />
           </DetailRow>
 
