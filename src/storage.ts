@@ -1,8 +1,10 @@
 import type { Genre, Goal, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
 import { generateId, todayStr } from './utils'
+import { DEFAULT_INCOME_GENRES, normalizeAppData, normalizeWallet } from './normalize'
+import { fingerprint, type AppData } from './cloudSync'
 
 const SCHEMA_KEY = 'schemaVersion'
-const SCHEMA_VERSION = 8
+const SCHEMA_VERSION = 10
 
 export function load<T>(key: string, fallback: T): T {
   try {
@@ -16,13 +18,14 @@ export function save(key: string, value: unknown) {
 }
 
 export const DEFAULT_GENRES: Genre[] = [
-  { id: 'g-kakin',    name: '課金',   color: '#a78bfa', icon: '💎' },
-  { id: 'g-goods',    name: 'グッズ', color: '#f472b6', icon: '🎁' },
-  { id: 'g-ticket',   name: 'チケット', color: '#fb923c', icon: '🎫' },
-  { id: 'g-transit',  name: '交通費', color: '#60a5fa', icon: '🚄' },
-  { id: 'g-food',     name: '飲食',   color: '#fbbf24', icon: '🍰' },
-  { id: 'g-living',   name: '生活費', color: '#34d399', icon: '🏠' },
-  { id: 'g-other',    name: 'その他', color: '#94a3b8', icon: '📦' },
+  { id: 'g-kakin',    name: '課金',   color: '#a78bfa', icon: '💎', kind: 'expense' },
+  { id: 'g-goods',    name: 'グッズ', color: '#f472b6', icon: '🎁', kind: 'expense' },
+  { id: 'g-ticket',   name: 'チケット', color: '#fb923c', icon: '🎫', kind: 'expense' },
+  { id: 'g-transit',  name: '交通費', color: '#60a5fa', icon: '🚄', kind: 'expense' },
+  { id: 'g-food',     name: '飲食',   color: '#fbbf24', icon: '🍰', kind: 'expense' },
+  { id: 'g-living',   name: '生活費', color: '#34d399', icon: '🏠', kind: 'expense' },
+  { id: 'g-other',    name: 'その他', color: '#94a3b8', icon: '📦', kind: 'expense' },
+  ...DEFAULT_INCOME_GENRES,
 ]
 
 /** 新スキーマで使うキー。リセット時もこれを消す */
@@ -59,6 +62,7 @@ export function migrate() {
   if (from < 6) migrateToV6()
   if (from < 7) migrateToV7()
   if (from < 8) migrateToV8()
+  if (from < 10) normalizeStored()
   save(SCHEMA_KEY, SCHEMA_VERSION)
 }
 
@@ -152,14 +156,41 @@ function migrateToV7() {
   save('planItems', legacyPlans.map(p => ({ ...p, frequency: 'monthly' as const, month: 0 })))
 }
 
-/** 締め日などが無い古い口座（v7以前やクラウドの古いデータ）に既定値を入れる */
-export function normalizeWallet(w: Omit<Wallet, 'closingDay' | 'payMonthOffset'> & Partial<Wallet>): Wallet {
-  return { ...w, closingDay: w.closingDay ?? 0, payMonthOffset: w.payMonthOffset ?? 1 }
-}
+export { normalizeWallet }
 
 /** v7 → v8: クレカに締め日と支払い月を持たせる。既存分は締め日未設定・翌月払いとして引き継ぐ */
 function migrateToV8() {
   save('wallets', load<Wallet[]>('wallets', []).map(normalizeWallet))
+}
+
+/**
+ * v8 → v10: ジャンルを支出用と収入用に分け、タスクはジャンルから切り離して自分のアイコンと色を持たせる。
+ * 口座にもアイコンと色を持たせる。
+ * （v9 は口座のアイコンと色が入る前の途中版。v9 のデータも同じ変換で v10 にそろう）
+ * 中身は normalizeAppData（クラウドから来た古いデータにも同じ変換をかける）。
+ * 同期の基準になる指紋が変換前の中身のものなら、変換後の指紋に置き換える。
+ * そうしないと、変換しただけで「両方の端末で変更あり」と判定され、競合の確認が出てしまう
+ */
+function normalizeStored() {
+  const before: AppData = {
+    wallets: load('wallets', []), entries: load('entries', []), planItems: load('planItems', []),
+    tasks: load('tasks', []), savingsEvents: load('savingsEvents', []), goals: load('goals', []),
+    genres: load('genres', DEFAULT_GENRES), tags: load('tags', []),
+  }
+  const after = normalizeAppData(before)
+  save('wallets', after.wallets)
+  save('genres', after.genres)
+  save('entries', after.entries)
+  save('planItems', after.planItems)
+  save('tasks', after.tasks)
+
+  try {
+    const raw = localStorage.getItem('cloudSyncBase')
+    const base = raw ? JSON.parse(raw) as { userId: string; fingerprint: string } : null
+    if (base && base.fingerprint === fingerprint(before)) {
+      localStorage.setItem('cloudSyncBase', JSON.stringify({ ...base, fingerprint: fingerprint(after) }))
+    }
+  } catch { /* 基準が読めなければ次回ログイン時の突き合わせに任せる */ }
 }
 
 /** v2 → v3: つもり貯金に「貯金目標」という行き先の概念を足す */
@@ -231,7 +262,8 @@ function migrateV1toV2() {
     repeat: 'once' as const,
     timerMinutes: 0,
     completedDates: t.completed ? [today] : [],
-    genreId: '',
+    icon: '',
+    color: '',
     goalId: '',
     order: i,
   }))
@@ -247,7 +279,8 @@ function migrateV1toV2() {
       repeat: 'daily',
       timerMinutes: p.minutes,
       completedDates: [],
-      genreId: '',
+      icon: '',
+      color: '',
       goalId: '',
       order: legacyTasks.length + i,
     })

@@ -6,6 +6,7 @@ import EditableList, { EditToolbar, ReorderButton, type EditRow } from './Editab
 import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from './Swatches'
 import { GENRE_NAME_MAX, ICONS, PALETTE, readableColor, TAG_NAME_MAX } from '../palette'
+import type { GenreKind } from '../types'
 import { firstError, maxLength, notDuplicated, required } from '../validation'
 
 export interface LabelItem {
@@ -20,6 +21,8 @@ export interface LabelDraft {
   name: string
   color: string
   icon: string
+  /** ジャンルを新しく作るときの種類（支出／収入）。編集では今の種類を保つ */
+  genreKind?: GenreKind
 }
 
 interface Props {
@@ -29,6 +32,8 @@ interface Props {
   items: LabelItem[]
   withIcon: boolean
   prefix?: string          // タグ表示用の '#'
+  /** 名前欄の例。省略するとジャンル／タグ向けの既定の例 */
+  namePlaceholder?: string
   accent: string
   onSave: (draft: LabelDraft) => void
   onRemove: (ids: string[]) => void
@@ -37,7 +42,7 @@ interface Props {
 
 /** ジャンル / タグの一覧。SubPage の中身として使う */
 export default function LabelListPage({
-  kind, hint, items, withIcon, prefix = '', accent, onSave, onRemove, onApplyEdit,
+  kind, hint, items, withIcon, prefix = '', namePlaceholder, accent, onSave, onRemove, onApplyEdit,
 }: Props) {
   const [draft, setDraft] = useState<LabelDraft | null>(null)
   const [error, setError] = useState('')
@@ -152,7 +157,7 @@ export default function LabelListPage({
           color={`${draft.color}55`}
           name={draft.name}
           onNameChange={v => setDraft({ ...draft, name: v })}
-          namePlaceholder={withIcon ? '例: 遠征費' : '例: 推しの名前'}
+          namePlaceholder={namePlaceholder ?? (withIcon ? '例: 遠征費' : '例: 推しの名前')}
           nameMaxLength={nameMax}
           onClose={() => { setDraft(null); setError('') }}
           onSave={save}

@@ -14,12 +14,26 @@ import { useEditSession } from '../useEditSession'
 import TopTabs from '../components/TopTabs'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
+import { readableColor } from '../palette'
+import { ColorSwatches, IconSwatches } from '../components/Swatches'
 import { monthRange, occurrencesIn, type PlanOccurrence } from '../plans'
 import { creditBillsIn, creditScheduleText, type CreditBill } from '../credit'
 import { byNewest, matchesTags, monthLabel, monthOf, thisMonth, todayStr, yen } from '../utils'
 import { firstError, positive, required, selected } from '../validation'
 
 type Tab = 'ledger' | 'wallet'
+
+/** 口座のアイコン。色を選んでいればウィッシュと同じく淡い地色にする */
+function WalletDot({ wallet }: { wallet: Wallet }) {
+  return (
+    <span
+      className="genre-dot"
+      style={{ background: wallet.color ? `${wallet.color}33` : 'var(--code-bg)', width: 34, height: 34, fontSize: 17 }}
+    >
+      {wallet.icon || <PiCreditCard />}
+    </span>
+  )
+}
 
 interface EntryDraft {
   id: string | null
@@ -46,6 +60,8 @@ interface WalletDraft {
   payFromWalletId: string
   closingDay: number
   payMonthOffset: number
+  icon: string   // '' = 既定のアイコン
+  color: string  // '' = テーマの薄茶
 }
 
 interface Props {
@@ -93,6 +109,8 @@ export default function LedgerPage({
   const [filterTags, setFilterTags] = useState<string[]>([])
   const [entryError, setEntryError] = useState('')
   const [walletError, setWalletError] = useState('')
+  // 口座のアイコン・色を選ぶシート（ウィッシュと同じ選び方）
+  const [pickWalletLook, setPickWalletLook] = useState<'icon' | 'color' | null>(null)
   const [settleTarget, setSettleTarget] = useState<{
     walletId: string; name: string; faceTotal: number; partial: boolean; unrecorded: PlanOccurrence[]
   } | null>(null)
@@ -245,7 +263,7 @@ export default function LedgerPage({
 
   function openNewWallet() {
     setWalletError('')
-    setWalletDraft({ id: null, name: '', balance: 0, isCredit: false, billingDay: 0, payFromWalletId: '', closingDay: 0, payMonthOffset: 1 })
+    setWalletDraft({ id: null, name: '', balance: 0, isCredit: false, billingDay: 0, payFromWalletId: '', closingDay: 0, payMonthOffset: 1, icon: '', color: '' })
   }
 
   function saveWallet() {
@@ -290,7 +308,7 @@ export default function LedgerPage({
     const owed = w.isCredit && w.balance < 0 ? -w.balance : 0
     return (
       <>
-        <GenreDot genres={genres} genreId="" fallback={<PiCreditCard />} />
+        <WalletDot wallet={w} />
         <span className="row-main">
           <span className="row-title">{w.name}</span>
           {w.isCredit && (
@@ -311,6 +329,12 @@ export default function LedgerPage({
     return (
       <button className="due-action" style={{ background: theme.accent }} onClick={onClick}>{label}</button>
     )
+  }
+
+  /** 支出と収入を切り替える。付いていたジャンルが切り替え先の種類でなければ外す */
+  function switchType(d: EntryDraft, type: EntryDraft['type']): EntryDraft {
+    const g = genres.find(x => x.id === d.genreId)
+    return { ...d, type, genreId: g && g.kind !== type ? '' : d.genreId }
   }
 
   const draftGenre = genres.find(g => g.id === draft?.genreId)
@@ -373,7 +397,7 @@ export default function LedgerPage({
                         ) : (
                           <>
                             <div className={`row-card due-row${r.done ? ' done' : ''}`}>
-                              <GenreDot genres={genres} genreId="" fallback={<PiCreditCard />} />
+                              <WalletDot wallet={r.bill.wallet} />
                               <span className="row-main">
                                 <span className="row-title">{r.bill.wallet.name}</span>
                                 <span className="row-sub">
@@ -505,7 +529,7 @@ export default function LedgerPage({
                         setWalletDraft({
                           id: w.id, name: w.name, balance: w.balance,
                           isCredit: w.isCredit, billingDay: w.billingDay, payFromWalletId: w.payFromWalletId,
-                          closingDay: w.closingDay, payMonthOffset: w.payMonthOffset,
+                          closingDay: w.closingDay, payMonthOffset: w.payMonthOffset, icon: w.icon, color: w.color,
                         })
                       }}
                     >
@@ -561,11 +585,11 @@ export default function LedgerPage({
             <div className="type-toggle">
               <button
                 className={draft.type !== 'expense' ? 'btn-sub' : ''}
-                onClick={() => setDraft({ ...draft, type: 'expense' })}
+                onClick={() => setDraft(switchType(draft, 'expense'))}
               >支出</button>
               <button
                 className={draft.type !== 'income' ? 'btn-sub' : ''}
-                onClick={() => setDraft({ ...draft, type: 'income' })}
+                onClick={() => setDraft(switchType(draft, 'income'))}
               >収入</button>
             </div>
           </DetailRow>
@@ -619,8 +643,8 @@ export default function LedgerPage({
             }
           >
             <GenreSelect
-              genres={genres} value={draft.genreId} onChange={v => setDraft({ ...draft, genreId: v })}
-              accent={theme.accent} onCreate={g => onSaveGenre({ id: null, ...g })}
+              genres={genres.filter(g => g.kind === draft.type)} value={draft.genreId} onChange={v => setDraft({ ...draft, genreId: v })}
+              accent={theme.accent} onCreate={g => onSaveGenre({ id: null, ...g, genreKind: draft.type })}
             />
           </DetailRow>
 
@@ -654,12 +678,15 @@ export default function LedgerPage({
 
       {walletDraft && (
         <DetailModal
-          icon={<PiCreditCard />}
-          color={theme.soft}
+          icon={walletDraft.icon || <PiCreditCard />}
+          color={walletDraft.color ? `${walletDraft.color}55` : theme.soft}
+          accent={walletDraft.color ? readableColor(walletDraft.color) : undefined}
+          onEditIcon={() => setPickWalletLook('icon')}
+          onEditColor={() => setPickWalletLook('color')}
           name={walletDraft.name}
           onNameChange={v => setWalletDraft({ ...walletDraft, name: v })}
           namePlaceholder={walletDraft.isCredit ? '例: 楽天カード' : '例: PayPay'}
-          onClose={() => { setWalletDraft(null); setWalletError('') }}
+          onClose={() => { setWalletDraft(null); setWalletError(''); setPickWalletLook(null) }}
           onSave={saveWallet}
           startInEdit={walletDraft.id === null}
           error={walletError}
@@ -831,6 +858,32 @@ export default function LedgerPage({
               <div className="form-actions">
                 <button className="btn-sub" onClick={requestClose}>キャンセル</button>
                 <button style={{ background: theme.accent }} onClick={confirmSettle}>清算する</button>
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {pickWalletLook && walletDraft && (
+        <Sheet onClose={() => setPickWalletLook(null)} sheetClassName="modal">
+          {requestClose => (
+            <>
+              <div className="modal-title">{pickWalletLook === 'icon' ? 'アイコンを選ぶ' : '背景の色を選ぶ'}</div>
+              {pickWalletLook === 'icon' ? (
+                <IconSwatches
+                  value={walletDraft.icon}
+                  onChange={icon => setWalletDraft({ ...walletDraft, icon })}
+                  accent={theme.accent}
+                />
+              ) : (
+                <ColorSwatches
+                  value={walletDraft.color}
+                  onChange={color => setWalletDraft({ ...walletDraft, color })}
+                  allowDefault
+                />
+              )}
+              <div className="form-actions">
+                <button className="btn-sub" onClick={requestClose}>閉じる</button>
               </div>
             </>
           )}

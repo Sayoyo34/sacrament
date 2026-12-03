@@ -7,14 +7,20 @@ export interface Wallet {
   payFromWalletId: string; // 引き落とし元の口座。isCredit のみ使う。'' = 未設定
   closingDay: number;     // 締め日 1-31（31 = 月末）, 0 = 未設定。isCredit のみ使う
   payMonthOffset: number; // 締めた月から何か月後に引き落とされるか（1 = 翌月, 2 = 翌々月）。isCredit のみ使う
+  icon: string;           // 絵文字。'' = 既定のアイコン（ウィッシュと同じく自分で選ぶ）
+  color: string;          // #rrggbb。'' = テーマの薄茶
 }
 
-/** 項目の分類。1項目に1つだけ付き、色を持つ。分析の円グラフはこの軸で集計する */
+/** ジャンルの種類。支出と収入では分類の軸が違うので、別々の一覧として扱う */
+export type GenreKind = 'expense' | 'income';
+
+/** 家計簿の項目の分類。1項目に1つだけ付き、色を持つ。分析の円グラフはこの軸で集計する */
 export interface Genre {
   id: string;
   name: string;
   color: string;      // #rrggbb
   icon: string;       // 絵文字
+  kind: GenreKind;    // 支出の項目には expense、収入の項目には income のジャンルだけを付ける
 }
 
 /** 横断フィルタ用のラベル。1項目に複数付く（#推し活 #推しの名前 など） */
@@ -69,7 +75,8 @@ export interface Task {
   repeat: TaskRepeat;
   timerMinutes: number;     // 0 = タイマーなし。1以上なら達成に計測が必要
   completedDates: string[]; // YYYY-MM-DD の達成履歴。連続日数と分析の材料
-  genreId: string;
+  icon: string;             // 絵文字。'' = 既定のアイコン（ウィッシュと同じく自分で選ぶ。ジャンルとは別）
+  color: string;            // #rrggbb。'' = テーマ色
   goalId: string;           // 貯めた分の行き先。'' = 指定なし
   order: number;
 }

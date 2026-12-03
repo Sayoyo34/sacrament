@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import type { Genre, PlanItem, Tag, Wallet } from '../types'
+import type { Genre, GenreKind, PlanItem, Tag, Wallet } from '../types'
 import ConfirmModal from '../components/ConfirmModal'
 import LabelListPage, { type LabelDraft } from '../components/LabelListPage'
 import SubPage from '../components/SubPage'
@@ -44,6 +44,7 @@ export default function MorePage({
 }: Props) {
   const theme = themeOf('more')
   const [view, setView] = useState<View>('menu')
+  const [genreKind, setGenreKind] = useState<GenreKind>('expense')
   const [confirmReset, setConfirmReset] = useState(false)
   const [notice, setNotice] = useState('')
   const [email, setEmail] = useState('')
@@ -227,13 +228,29 @@ export default function MorePage({
 
       {view === 'genres' && (
         <SubPage title="ジャンル管理" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
+          <div className="type-toggle" style={{ marginBottom: '0.75rem' }}>
+            <button
+              className={genreKind !== 'expense' ? 'btn-sub' : ''}
+              style={genreKind === 'expense' ? { background: theme.accent } : undefined}
+              onClick={() => setGenreKind('expense')}
+            >支出のジャンル</button>
+            <button
+              className={genreKind !== 'income' ? 'btn-sub' : ''}
+              style={genreKind === 'income' ? { background: theme.accent } : undefined}
+              onClick={() => setGenreKind('income')}
+            >収入のジャンル</button>
+          </div>
           <LabelListPage
+            key={genreKind}
             kind="ジャンル"
-            hint="1つの項目に1つだけ付きます。ここで決めた色が一覧のアイコンと分析の円グラフに使われます。"
-            items={genres}
+            hint={genreKind === 'expense'
+              ? '支出の項目に1つだけ付きます。ここで決めた色が一覧のアイコンと分析の円グラフに使われます。'
+              : '収入の項目に1つだけ付きます。分析の「収入の内訳」はこの分類で集計します。'}
+            items={genres.filter(g => g.kind === genreKind)}
+            namePlaceholder={genreKind === 'income' ? '例: お小遣い' : undefined}
             withIcon
             accent={theme.accent}
-            onSave={onSaveGenre}
+            onSave={d => onSaveGenre({ ...d, genreKind })}
             onRemove={onRemoveGenres}
             onApplyEdit={onApplyGenreEdit}
           />

@@ -204,10 +204,9 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
     .filter(t => t.repeat === 'daily')
     .map(t => {
       const done = t.completedDates.filter(d => monthOf(d) === month).length
-      const g = genres.find(x => x.id === t.genreId)
-      const color = g?.color ?? theme.accent
-      // テーマ色は既に読みやすい濃さだが、ジャンル色は薄い場合があるので文字用は別に用意する
-      return { task: t, done, rate: denominator > 0 ? done / denominator : 0, color, textColor: g ? readableColor(color) : color }
+      const color = t.color || theme.accent
+      // テーマ色は既に読みやすい濃さだが、タスクの色は薄い場合があるので文字用は別に用意する
+      return { task: t, done, rate: denominator > 0 ? done / denominator : 0, color, textColor: t.color ? readableColor(color) : color }
     })
     .sort((a, b) => b.rate - a.rate)
 
@@ -485,7 +484,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                   <li key={task.id}>
                     <div className="row-card" style={{ cursor: 'default' }}>
                       <span className="genre-dot" style={{ background: `${color}33`, width: 34, height: 34, fontSize: 17 }}>
-                        {genres.find(g => g.id === task.genreId)?.icon ?? <PiClipboardText />}
+                        {task.icon || <PiClipboardText />}
                       </span>
                       <span className="row-main">
                         <span className="row-title">{task.name}</span>

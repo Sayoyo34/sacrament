@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { PiPaintBucket, PiPencilSimple, PiTrash, PiX } from 'react-icons/pi'
+import { PiPaintBucket, PiPencilSimple, PiX } from 'react-icons/pi'
 import Sheet from './Sheet'
 
 type Mode = 'view' | 'edit'
@@ -64,9 +64,6 @@ export default function DetailModal({
                 {editing && onEditColor && (
                   <button className="icon-btn" onClick={onEditColor} aria-label="背景の色を変える"><PiPaintBucket /></button>
                 )}
-                {onDelete && (
-                  <button className="icon-btn" onClick={onDelete} aria-label="削除"><PiTrash /></button>
-                )}
                 {onSave && (
                   editing
                     ? (
@@ -116,6 +113,16 @@ export default function DetailModal({
           <div className="detail-body">
             {editing && error && <p className="form-error" role="alert">{error}</p>}
             <DetailMode.Provider value={mode}>{children}</DetailMode.Provider>
+            {/* 削除は押し間違えにくいよう、ヘッダーではなく最下部に置く（ウィッシュの詳細と同じ） */}
+            {onDelete && (
+              <button
+                className="btn-danger"
+                style={{ display: 'block', margin: '0.75rem auto 0', padding: '0.55rem 1.75rem' }}
+                onClick={onDelete}
+              >
+                削除
+              </button>
+            )}
           </div>
         </>
       )}
