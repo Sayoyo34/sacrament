@@ -52,7 +52,8 @@
   flex-direction: column;
   background: var(--app-bg);
   animation: timer-in 0.28s ease-out;
-  will-change: transform, opacity;
+  /* will-change: transform は付けない。付けると中で開くシート（position: fixed）の基準が画面でなくこのページになり、
+     シートが下位ページの枠内に閉じ込められて下端が浮き、角が四角く見える */
 }
 
 .subpage.exiting {
