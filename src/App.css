@@ -1164,6 +1164,9 @@
 }
 
 .span-picker select { width: auto; min-width: 150px; font-weight: 600; }
+/* 画面上部に置く切り替え（分析の期間・内訳、ジャンル管理）は、上部のタブと同じく端まで丸くする。詳細シート内のものは四角のまま */
+.span-picker .type-toggle button,
+.pill-toggle button { border-radius: 999px; }
 
 .chart-wrap {
   display: flex;
@@ -1203,13 +1206,46 @@
   height: 100%;
 }
 
-.bar-value {
-  font-size: 0.6rem;
+/* 金額のふきだし（列に触れたときだけ出す） */
+.bar-chart.has-tip { position: relative; padding-top: 0.75rem; }
+.bar-col { touch-action: manipulation; }
+.bar-tip {
+  position: absolute;
+  top: -0.5rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 10px;
+  background: #57524e;
+  color: #fff;
+  font-size: 0.72rem;
   font-family: var(--mono);
-  color: var(--text);
-  height: 1rem;
   white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  /* パッと出ると目に障るので、少し下から浮かび上がるように出し、消すときもゆっくり消す */
+  animation: bar-tip-in 0.22s ease-out;
+  transition: opacity 0.2s ease, translate 0.2s ease;
 }
+.bar-tip.hide { opacity: 0; translate: 0 4px; }
+@keyframes bar-tip-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-tip { animation: none; transition: none; }
+}
+.bar-tip-label { font-size: 0.65rem; opacity: 0.75; }
+.bar-tip-value { font-weight: 700; font-size: 0.85rem; }
+.bar-tip-row { display: flex; align-items: center; gap: 0.3rem; font-weight: 700; }
+.bar-tip-row i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+.bar-col.tip-on .bar-bar { filter: brightness(1.1); }
+.bar-label { white-space: nowrap; }
+/* 12本並ぶときは「12月」が収まるよう軸の文字を小さくする */
+.bar-chart.many .bar-label { font-size: 0.6rem; }
 
 .bar-stack {
   flex: 1;
@@ -1294,6 +1330,9 @@ button.btn-danger {
 }
 
 button.btn-danger:hover { background: #fff0f0; opacity: 1; }
+
+/* 端まで丸いボタン（ウィッシュの操作、詳細最下部の削除など） */
+button.btn-pill { border-radius: 999px; }
 
 .link-btn {
   background: none;
@@ -1913,3 +1952,133 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .genre-entries .a { font-family: var(--mono); white-space: nowrap; }
 .flow-table td.remaining-negative { color: #e53e3e; }
 .flow-table td.remaining-positive { color: #38a169; }
+
+/* ── 繰り返しタスクの達成カレンダー ── */
+.habit-cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.habit-cal-head {
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--text);
+  padding-bottom: 2px;
+}
+.habit-cal-head.sun { color: #c05656; }
+.habit-cal-head.sat { color: #4f74b3; }
+.habit-cal-day {
+  aspect-ratio: 1;
+  /* マスは丸。列幅いっぱいだと大きすぎるので上限を付けて中央に置く */
+  width: 100%;
+  max-width: 38px;
+  justify-self: center;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  background: var(--code-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+.habit-cal-day .n {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--text-h);
+  line-height: 1;
+}
+.habit-cal-day.today { border-color: var(--accent-border); }
+.habit-cal-day.today .n { font-weight: 700; }
+.habit-cal-day.future { opacity: 0.4; }
+.habit-cal button.habit-cal-day {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+  box-shadow: none;
+}
+.habit-cal button.habit-cal-day:active { transform: scale(0.94); }
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.cal-nav .nav-arrow {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cal-nav .nav-arrow:disabled { opacity: 0.3; }
+.cal-nav-label { font-weight: 700; color: var(--text-h); }
+.cal-stats {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+  font-family: var(--mono);
+  color: var(--text-h);
+}
+
+/* 本数が少ないと棒が太い四角になるので、幅に上限を付ける */
+.bar-bar { max-width: 28px; }
+
+/* ── オン/オフのスイッチ ── */
+.switch {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--border);
+  box-shadow: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+.switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s;
+}
+.switch.on .switch-knob { transform: translateX(20px); }
+.detail-row-control .switch { display: block; margin-left: auto; }
+.switch-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+}
+.switch-note { font-size: 0.68rem; color: var(--text); }
+
+/* 分析から開いたタスク詳細の土台。貯金画面そのものは見せず、詳細シートなどの重ねる部分だけを出す */
+.page-peek {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.page-peek .modal-overlay {
+  visibility: visible;
+  pointer-events: auto;
+}

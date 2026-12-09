@@ -116,7 +116,7 @@ export default function DetailModal({
             {/* 削除は押し間違えにくいよう、ヘッダーではなく最下部に置く（ウィッシュの詳細と同じ） */}
             {onDelete && (
               <button
-                className="btn-danger"
+                className="btn-danger btn-pill"
                 style={{ display: 'block', margin: '0.75rem auto 0', padding: '0.55rem 1.75rem' }}
                 onClick={onDelete}
               >

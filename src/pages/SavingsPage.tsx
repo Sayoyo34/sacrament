@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
-  PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTarget, PiTimer,
+  PiCalendarBlank, PiCaretLeft, PiCaretRight, PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTarget, PiTimer,
 } from 'react-icons/pi'
 import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
@@ -18,9 +18,10 @@ import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from '../components/Swatches'
 import { readableColor } from '../palette'
 import TopTabs from '../components/TopTabs'
+import HabitCalendar from '../components/HabitCalendar'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
-import { byNewest, fullDateLabel, recentAchieved, recentDays, thisMonth, todayStr, yen } from '../utils'
+import { bestStreak, byNewest, currentStreak, fullDateLabel, monthLabel, monthOf, recentAchieved, recentDays, shiftMonth, thisMonth, todayStr, yen } from '../utils'
 import { firstError, notNegative, positive, required } from '../validation'
 
 type Tab = 'tasks' | 'goals'
@@ -57,9 +58,10 @@ interface Props {
   onSaveTask: (draft: TaskDraft) => void
   onRemoveTask: (id: string) => void
   onApplyTaskEdit: (orderedIds: string[], removedIds: string[]) => void
-  onCompleteTask: (id: string) => void
-  /** 取り消せなかったときは理由を返す */
-  onUncompleteTask: (id: string) => string | null
+  /** date を渡すとその日の分（デイリーの過去の日）を記録する */
+  onCompleteTask: (id: string, date?: string) => void
+  /** 取り消せなかったときは理由を返す。date を渡すとその日の分（デイリー）を取り消す */
+  onUncompleteTask: (id: string, date?: string) => string | null
   onSaveGoal: (draft: GoalDraft) => void
   onRemoveGoals: (ids: string[]) => void
   onApplyGoalEdit: (orderedIds: string[], removedIds: string[]) => void
@@ -72,6 +74,11 @@ interface Props {
   fulfilledWishes: FulfilledWish[]
   /** 家計簿のその記録を開く */
   onOpenLedgerEntry: (entryId: string) => void
+  /** 渡されたタスクの詳細を開く（分析画面から来たとき） */
+  focusTaskId?: string | null
+  onFocusHandled?: () => void
+  /** 分析から開いた詳細を閉じたとき。元の画面へ戻すのに使う */
+  onFocusedTaskClosed?: () => void
 }
 
 export default function SavingsPage({
@@ -79,7 +86,7 @@ export default function SavingsPage({
   onSaveTask, onRemoveTask, onApplyTaskEdit,
   onCompleteTask, onUncompleteTask, onSaveGoal, onRemoveGoals, onApplyGoalEdit,
   onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings, onFulfillWish,
-  fulfilledWishes, onOpenLedgerEntry,
+  fulfilledWishes, onOpenLedgerEntry, focusTaskId, onFocusHandled, onFocusedTaskClosed,
 }: Props) {
   const savingsKept = savingsEarned - savingsWithdrawn
   const theme = themeOf('savings')
@@ -137,6 +144,12 @@ export default function SavingsPage({
   function changeTab(t: Tab) { setTab(t); exitReorder(); goalSession.cancel() }
   const swipe = useSwipeTabs(['tasks', 'goals'] as const, tab, changeTab)
   const [draft, setDraft] = useState<TaskDraft | null>(null)
+  /** 分析から開いた詳細か。閉じたら分析へ戻す */
+  const [openedFromFocus, setOpenedFromFocus] = useState(false)
+  /** カレンダーから取り消そうとしている日。確認してから取り消す */
+  const [uncompleteDate, setUncompleteDate] = useState<{ taskId: string; date: string } | null>(null)
+  /** デイリーの詳細で開いているカレンダーの月 */
+  const [calMonth, setCalMonth] = useState(thisMonth())
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
   const [timer, setTimer] = useState<ActiveTimer | null>(null)
   const [paused, setPaused] = useState(false)
@@ -220,11 +233,34 @@ export default function SavingsPage({
 
   function openTask(t: Task) {
     setTaskError('')
+    setOpenedFromFocus(false)
+    setCalMonth(thisMonth())
     setDraft({
       id: t.id, name: t.name, bonusAmount: t.bonusAmount, repeat: t.repeat,
       useTimer: t.timerMinutes > 0, timerMinutes: t.timerMinutes || 25, icon: t.icon, color: t.color, goalId: t.goalId,
     })
   }
+
+  // 分析画面から来たときは、そのタスクの詳細を開く
+  useEffect(() => {
+    if (!focusTaskId) return
+    const t = tasks.find(x => x.id === focusTaskId)
+    if (t) {
+      setTab('tasks')
+      openTask(t)
+      setOpenedFromFocus(true)
+    }
+    onFocusHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTaskId])
+
+  // 分析から開いた詳細が閉じられたら（削除で閉じた場合も）知らせる。削除の確認などが出ている間は待つ
+  useEffect(() => {
+    if (!openedFromFocus || draft || deleteTarget || notice) return
+    setOpenedFromFocus(false)
+    onFocusedTaskClosed?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedFromFocus, draft, deleteTarget, notice])
 
   /** true を返すと詳細表示に戻る。新規はそのまま閉じて一覧へ */
   function saveTask() {
@@ -426,6 +462,41 @@ export default function SavingsPage({
    * ウィッシュ詳細の「履歴」。直近5件だけ出し、「すべての履歴を見る ›」で
    * タスク・ウィッシュの全履歴と同じ月ごとの画面を開く
    */
+  /** デイリーの詳細に出す達成カレンダー。日付をタップすると、その日の達成を記録・取り消しできる */
+  /** color は編集中の色。色を変えたらすぐカレンダーにも反映する */
+  function taskCalendarBlock(t: Task, color: string) {
+    const monthDone = t.completedDates.filter(d => monthOf(d) === calMonth).length
+    const atLatest = calMonth >= thisMonth()
+    function toggle(date: string) {
+      if (t.completedDates.includes(date)) setUncompleteDate({ taskId: t.id, date })
+      else onCompleteTask(t.id, date)
+    }
+    return (
+      <div className="dashed-card">
+        <DetailBlock icon={<PiCalendarBlank />} label="達成カレンダー">
+          <div className="cal-nav">
+            <button className="btn-sub nav-arrow" aria-label="前の月" onClick={() => setCalMonth(shiftMonth(calMonth, -1))}>
+              <PiCaretLeft />
+            </button>
+            <span className="cal-nav-label">{monthLabel(calMonth)}</span>
+            <button className="btn-sub nav-arrow" aria-label="次の月" disabled={atLatest} onClick={() => setCalMonth(shiftMonth(calMonth, 1))}>
+              <PiCaretRight />
+            </button>
+          </div>
+          <HabitCalendar month={calMonth} color={color} completedDates={t.completedDates} onToggle={toggle} />
+          <div className="cal-stats">
+            <span>当月 {monthDone}日</span>
+            <span>連続 {currentStreak(t.completedDates)}日</span>
+            <span>最長 {bestStreak(t.completedDates)}日</span>
+          </div>
+          <p className="summary" style={{ textAlign: 'center', marginTop: '0.4rem' }}>
+            日付をタップすると、その日の達成を記録・取り消しできます
+          </p>
+        </DetailBlock>
+      </div>
+    )
+  }
+
   function goalHistoryBlock(goalId: string, history: SavingsEvent[]) {
     if (history.length === 0) return null
     return (
@@ -591,7 +662,7 @@ export default function SavingsPage({
       <div className="page-scroll" {...swipe}>
         {tab === 'tasks' ? (
           <>
-            {renderSection('daily', dailies, 'デイリーミッション', '毎日続けたいことを登録できます')}
+            {renderSection('daily', dailies, '繰り返しタスク', '続けたいことを登録できます')}
             {renderSection('once', onces, 'タスク', archived.length > 0 ? 'タスクはすべて達成済みです' : '一度きりのタスクがありません')}
 
             {archived.length > 0 && reordering === null && (
@@ -811,21 +882,36 @@ export default function SavingsPage({
               直すときは、一覧のチェックを押して達成を取り消してください
             </p>
           )}
+          {/*
+            繰り返しかどうかは作るときだけ選べる。あとから一度きりにすると、繰り返しで達成した日が
+            すべて「達成済み」と判定されて編集も取り消しもできなくなるため、作ったあとは表示だけにする
+          */}
           <DetailRow
             icon={<PiArrowsClockwise />}
             label="繰り返し"
-            value={<ReadValue>{draft.repeat === 'once' ? '一度きり' : '毎日'}</ReadValue>}
+            value={<ReadValue>{draft.repeat === 'daily' ? 'オン' : 'オフ'}</ReadValue>}
           >
-            <div className="type-toggle">
-              <button
-                className={draft.repeat !== 'once' ? 'btn-sub' : ''}
-                onClick={() => setDraft({ ...draft, repeat: 'once' })}
-              >一度きり</button>
-              <button
-                className={draft.repeat !== 'daily' ? 'btn-sub' : ''}
-                onClick={() => setDraft({ ...draft, repeat: 'daily' })}
-              >毎日</button>
-            </div>
+            {draft.id === null ? (
+              <span className="switch-locked">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.repeat === 'daily'}
+                  aria-label="繰り返し"
+                  className={`switch${draft.repeat === 'daily' ? ' on' : ''}`}
+                  style={draft.repeat === 'daily' ? { background: theme.accent } : undefined}
+                  onClick={() => setDraft({ ...draft, repeat: draft.repeat === 'daily' ? 'once' : 'daily' })}
+                >
+                  <span className="switch-knob" />
+                </button>
+                <span className="switch-note">作成後は変更できません</span>
+              </span>
+            ) : (
+              <span className="switch-locked">
+                <ReadValue>{draft.repeat === 'daily' ? 'オン' : 'オフ'}</ReadValue>
+                <span className="switch-note">作成後は変更できません</span>
+              </span>
+            )}
           </DetailRow>
 
           <DetailRow icon={<PiCoins />} label="つもり貯金額" value={<ReadValue>{yen(draft.bonusAmount)}</ReadValue>}>
@@ -894,6 +980,8 @@ export default function SavingsPage({
               </select>
             )}
           </DetailRow>
+
+          {draftTask && draftTask.repeat === 'daily' && taskCalendarBlock(draftTask, draft.color || theme.accent)}
         </DetailModal>
       )}
 
@@ -937,7 +1025,7 @@ export default function SavingsPage({
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
               {goalRow.kept > 0 && (
                 <button
-                  className="btn-sub"
+                  className="btn-sub btn-pill"
                   style={{ flex: 1, border: '1px solid var(--accent)', color: 'var(--accent)' }}
                   onClick={() => setWithdrawGoalId(goalRow.id)}
                 >
@@ -945,6 +1033,7 @@ export default function SavingsPage({
                 </button>
               )}
               <button
+                className="btn-pill"
                 style={{ flex: 1, background: theme.accent, border: `1px solid ${theme.accent}` }}
                 onClick={() => openAddSavings(goalRow.id)}
               >
@@ -990,7 +1079,8 @@ export default function SavingsPage({
           {goalRow && (
             <div className="wish-fulfill-area">
               <button
-                style={{ width: '100%', background: theme.accent, border: `1px solid ${theme.accent}` }}
+                className="btn-pill"
+                style={{ display: 'block', width: '80%', margin: '0 auto', background: theme.accent, border: `1px solid ${theme.accent}` }}
                 onClick={() => setFulfillGoalId(goalRow.id)}
               >
                 <PiFlagCheckered style={{ verticalAlign: '-0.15em' }} /> このウィッシュを叶えた
@@ -1000,7 +1090,7 @@ export default function SavingsPage({
 
           {goalRow && (
             <button
-              className="btn-danger"
+              className="btn-danger btn-pill"
               style={{ display: 'block', margin: '0.75rem auto 0', padding: '0.55rem 1.75rem' }}
               onClick={() => setDeleteGoal(goalRow)}
             >
@@ -1303,6 +1393,22 @@ export default function SavingsPage({
             </>
           )}
         </Sheet>
+      )}
+
+      {uncompleteDate && (
+        <ConfirmModal
+          message={`${fullDateLabel(uncompleteDate.date)}の達成を取り消します。${
+            (tasks.find(t => t.id === uncompleteDate.taskId)?.bonusAmount ?? 0) > 0
+              ? `この日に貯めた ${yen(tasks.find(t => t.id === uncompleteDate.taskId)!.bonusAmount)} も消えます。`
+              : ''
+          }よろしいですか？`}
+          confirmText="取り消す"
+          onCancel={() => setUncompleteDate(null)}
+          onConfirm={() => {
+            setNotice(onUncompleteTask(uncompleteDate.taskId, uncompleteDate.date) ?? '')
+            setUncompleteDate(null)
+          }}
+        />
       )}
 
       {notice && (

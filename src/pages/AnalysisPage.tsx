@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { PiCaretLeft, PiCaretRight, PiClipboardText, PiPiggyBank, PiQuestion, PiScissors } from 'react-icons/pi'
-import type { Genre, LedgerEntry, SavingsEvent, Tag, Task } from '../types'
+import { PiCaretLeft, PiCaretRight, PiClipboardText, PiFire, PiPiggyBank, PiQuestion } from 'react-icons/pi'
+import type { Genre, Goal, LedgerEntry, SavingsEvent, Tag, Task } from '../types'
 import TopTabs from '../components/TopTabs'
 import { useSwipeTabs } from '../useSwipeNav'
 import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, type Slice } from '../components/Charts'
 import { TagFilter } from '../components/Pickers'
 import { readableColor } from '../palette'
 import { themeOf } from '../theme'
-import { byNewest, daysCounted, matchesTags, monthLabel, monthOf, recentMonths, thisMonth, yearOf } from '../utils'
+import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, shiftMonth, thisMonth, todayStr, yearOf } from '../utils'
 
 type Tab = 'balance' | 'savings'
 type Span = 'month' | 'year' | 'all'
@@ -22,14 +22,10 @@ interface Props {
   genres: Genre[]
   tags: Tag[]
   tasks: Task[]
+  goals: Goal[]
   savingsEvents: SavingsEvent[]
-}
-
-/** YYYY-MM を n か月ずらす */
-function shiftMonth(month: string, n: number) {
-  const [y, m] = month.split('-').map(Number)
-  const d = new Date(y, m - 1 + n, 1)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  /** 貯金タブでそのタスクの詳細を開く */
+  onOpenTask: (taskId: string) => void
 }
 
 /** 収入と支出の合計。振替は呼び出し側で除いておく */
@@ -49,7 +45,7 @@ function signed(n: number) {
   return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString()}円`
 }
 
-export default function AnalysisPage({ entries, genres, tags, tasks, savingsEvents }: Props) {
+export default function AnalysisPage({ entries, genres, tags, tasks, goals, savingsEvents, onOpenTask }: Props) {
   const theme = themeOf('analysis')
   const [tab, setTab] = useState<Tab>('balance')
   const swipe = useSwipeTabs(['balance', 'savings'] as const, tab, setTab)
@@ -60,10 +56,11 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
   const [kind, setKind] = useState<Kind>('expense')
   const [openGenre, setOpenGenre] = useState<string | null>(null)
 
-  // 記録のある月＋今月を選択肢にする
-  const monthOptions = Array.from(
-    new Set([...entries.map(e => monthOf(e.date)), ...savingsEvents.map(e => monthOf(e.date)), thisMonth()])
-  ).filter(Boolean).sort().reverse()
+  // いちばん古い記録の月から今月までを、記録のない月も含めて選択肢にする（新しい順）
+  const recordMonths = [...entries.map(e => monthOf(e.date)), ...savingsEvents.map(e => monthOf(e.date))].filter(Boolean)
+  const oldestMonth = recordMonths.reduce((a, b) => (b < a ? b : a), thisMonth())
+  const monthOptions: string[] = []
+  for (let m = thisMonth(); m >= oldestMonth; m = shiftMonth(m, -1)) monthOptions.push(m)
 
   const yearOptions = Array.from(new Set(monthOptions.map(yearOf))).sort().reverse()
 
@@ -74,7 +71,6 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
     return monthOf(date) === month
   }
 
-  const spanLabel = span === 'all' ? '全期間' : span === 'year' ? `${year}年` : monthLabel(month)
 
   const filterNames = filterTags
     .map(id => tags.find(t => t.id === id)?.name)
@@ -104,11 +100,8 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
   const keyOf = (date: string) => (span === 'all' ? yearOf(date) : monthOf(date))
   const trend: FlowPoint[] = trendKeys.map(k => {
     const f = sumFlow(flows.filter(e => keyOf(e.date) === k))
-    const label = span === 'all'
-      ? `${k}年`
-      : span === 'month' && (k.endsWith('-01') || k === trendKeys[0])
-        ? `${k.slice(2, 4)}/${Number(k.split('-')[1])}`
-        : `${Number(k.split('-')[1])}月`
+    // 軸は「○月」だけ。何年かはふきだしで出す
+    const label = span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`
     return { key: k, label, income: f.income, expense: f.expense }
   })
   const trendTotal = trend.reduce((s, t) => ({ income: s.income + t.income, expense: s.expense + t.expense }), { income: 0, expense: 0 })
@@ -168,49 +161,84 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
     .filter(x => x.value > 0)
     .sort((a, b) => b.value - a.value)
 
-  // ── 貯金履歴：月別の貯めた額 ──
-  const months = recentMonths(6)
-  const savingsByMonth = months.map(m => ({
-    key: m,
-    label: `${Number(m.split('-')[1])}月`,
+  // ── 貯金履歴 ──
+  // 収支分析と同じく、選んだ期間に貯めた額・使った額と、その差し引きを出す
+  function sumSavings(list: SavingsEvent[]) {
+    let earned = 0
+    let used = 0
+    for (const e of list) {
+      if (e.amount > 0) earned += e.amount
+      else used += -e.amount
+    }
+    return { earned, used, net: earned - used }
+  }
+  const savingsCurrent = sumSavings(savingsEvents.filter(e => inSpan(e.date)))
+  const savingsPrevSum = span === 'all'
+    ? null
+    : sumSavings(savingsEvents.filter(e => (span === 'month' ? monthOf(e.date) : yearOf(e.date)) === prevKey))
+  const savingsPrev = savingsPrevSum && (savingsPrevSum.earned > 0 || savingsPrevSum.used > 0) ? savingsPrevSum : null
+  const fulfilledCount = goals.filter(g => g.fulfilledAt).length
+  const activeWishCount = goals.length - fulfilledCount
+
+  // 推移：月表示は選んだ月までの6か月（12本だとスマホ幅で数字が重なる）、年表示はその年の1〜12月、全期間は年ごと
+  const savingsTrendKeys = span === 'month'
+    ? Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5))
+    : span === 'year'
+      ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
+      : [...yearOptions].reverse()
+  const savingsTrend = savingsTrendKeys.map(k => ({
+    key: k,
+    // 軸は「○月」だけ。何年かはふきだしで出す
+    label: span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`,
     value: savingsEvents
-      .filter(e => monthOf(e.date) === m && e.amount > 0)
+      .filter(e => keyOf(e.date) === k && e.amount > 0)
       .reduce((s, e) => s + e.amount, 0),
   }))
 
-  const monthEarned = savingsEvents
-    .filter(e => monthOf(e.date) === month && e.amount > 0)
-    .reduce((s, e) => s + e.amount, 0)
-  const monthWithdrawn = savingsEvents
-    .filter(e => monthOf(e.date) === month && e.amount < 0)
-    .reduce((s, e) => s + Math.abs(e.amount), 0)
-
-  // その月の貯金の記録。取り崩しも含めて新しい順に並べる
-  const monthEvents = byNewest(
-    savingsEvents.filter(e => monthOf(e.date) === month),
-    e => e.date,
-  )
-
-  // タスク別の貢献額（その月に貯めた分）
+  // タスク別の貢献額（選んだ期間に貯めた分）
   const byTask = new Map<string, number>()
   savingsEvents
-    .filter(e => monthOf(e.date) === month && e.amount > 0)
+    .filter(e => inSpan(e.date) && e.amount > 0)
     .forEach(e => { byTask.set(e.label, (byTask.get(e.label) ?? 0) + e.amount) })
   const taskRanking = [...byTask.entries()].sort((a, b) => b[1] - a[1])
 
   // ── 繰り返しタスクの達成率 ──
-  const denominator = daysCounted(month)
+  // 分母：月はその月の日数。年と全期間は登録した日から数え、年はその年の終わりまで、全期間と今年は本日まで
+  const today = todayStr()
   const dailyStats = tasks
     .filter(t => t.repeat === 'daily')
+    .sort((a, b) => a.order - b.order)
     .map(t => {
-      const done = t.completedDates.filter(d => monthOf(d) === month).length
+      // 登録日を持たない古いタスクは、最初に達成した日を登録日の代わりにする
+      const since = t.createdAt ?? [...t.completedDates].sort()[0] ?? today
+      const yearFrom = since > `${year}-01-01` ? since : `${year}-01-01`
+      const yearTo = today < `${year}-12-31` ? today : `${year}-12-31`
+      const denominator = span === 'month'
+        ? daysCounted(month)
+        : span === 'year'
+          ? Math.max(0, daysBetween(yearFrom, yearTo) + 1)
+          : Math.max(1, daysBetween(since, today) + 1)
+      const done = t.completedDates.filter(d => d <= today && inSpan(d)).length
       const color = t.color || theme.accent
       // テーマ色は既に読みやすい濃さだが、タスクの色は薄い場合があるので文字用は別に用意する
-      return { task: t, done, rate: denominator > 0 ? done / denominator : 0, color, textColor: t.color ? readableColor(color) : color }
+      return {
+        task: t,
+        done,
+        denominator,
+        rate: denominator > 0 ? Math.min(1, done / denominator) : 0,
+        color,
+        textColor: t.color ? readableColor(color) : color,
+        streak: currentStreak(t.completedDates),
+        best: bestStreak(t.completedDates),
+      }
     })
-    .sort((a, b) => b.rate - a.rate)
+  const dailyNote = span === 'month'
+    ? (month === thisMonth() ? '達成率は本日までの日数で計算しています' : `達成率は${monthLabel(month)}の日数で計算しています`)
+    : span === 'year'
+      ? (year === yearOf(today) ? '達成率はタスクを登録した日（今年より前なら1月1日）から本日までの日数で計算しています' : `達成率はタスクを登録した日（${year}年より前なら1月1日）から${year}年末までの日数で計算しています`)
+      : '達成率はタスクを登録した日から本日までの日数で計算しています'
 
-  // 期間の前後移動。選択肢は記録のある期間なので、その並びの中で動かす（並びは新しい順）
+  // 期間の前後移動。選択肢の並び（新しい順）の中で動かす
   const navList = span === 'month' ? monthOptions : yearOptions
   const navIndex = navList.indexOf(span === 'month' ? month : year)
   function step(dir: -1 | 1) {
@@ -269,7 +297,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
             <TagFilter tags={tags} selected={filterTags} onChange={setFilterTags} />
 
             <div className="card balance-card">
-              <div className="balance-label">{filterNames ? `${spanLabel}・${filterNames}` : spanLabel}の収支</div>
+              <div className="balance-label">{filterNames ? `${filterNames}の収支` : '収支'}</div>
               <div className={`balance-main ${current.balance < 0 ? 'remaining-negative' : current.balance > 0 ? 'remaining-positive' : ''}`}>
                 {signed(current.balance)}
               </div>
@@ -334,10 +362,10 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
               </table>
             </div>
 
-            <div className="section-header"><h3>{spanLabel}の内訳</h3></div>
-            <div className="type-toggle" style={{ marginBottom: '0.75rem' }}>
-              <button className={kind !== 'expense' ? 'btn-sub' : ''} style={kind === 'expense' ? { background: theme.accent } : undefined} onClick={() => { setKind('expense'); setOpenGenre(null) }}>主な出費先</button>
-              <button className={kind !== 'income' ? 'btn-sub' : ''} style={kind === 'income' ? { background: theme.accent } : undefined} onClick={() => { setKind('income'); setOpenGenre(null) }}>収入の内訳</button>
+            <div className="section-header"><h3>内訳</h3></div>
+            <div className="type-toggle pill-toggle" style={{ marginBottom: '0.75rem' }}>
+              <button className={kind !== 'expense' ? 'btn-sub' : ''} style={kind === 'expense' ? { background: theme.accent } : undefined} onClick={() => { setKind('expense'); setOpenGenre(null) }}>支出</button>
+              <button className={kind !== 'income' ? 'btn-sub' : ''} style={kind === 'income' ? { background: theme.accent } : undefined} onClick={() => { setKind('income'); setOpenGenre(null) }}>収入</button>
             </div>
 
             {kindTotal === 0 ? (
@@ -345,13 +373,13 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                 {filterTags.length > 0
                   ? <>絞り込みに一致する{kind === 'expense' ? '支出' : '収入'}がありません<br />タグを外すと全件集計されます</>
                   : !hasFlow
-                    ? <>{spanLabel}の記録がありません<br />家計簿に記録すると集計されます</>
-                    : <>{spanLabel}の{kind === 'expense' ? '支出' : '収入'}はありません</>}
+                    ? <>この期間の記録がありません<br />家計簿に記録すると集計されます</>
+                    : <>この期間の{kind === 'expense' ? '支出' : '収入'}はありません</>}
               </p>
             ) : (
               <>
                 <div className="chart-wrap">
-                  <Donut slices={slices} total={kindTotal} caption={`${filterNames || spanLabel}の${kind === 'expense' ? '支出' : '収入'}`} />
+                  <Donut slices={slices} total={kindTotal} caption={filterNames ? `${filterNames}の${kind === 'expense' ? '支出' : '収入'}` : kind === 'expense' ? '支出' : '収入'} />
                 </div>
 
                 <ul className="item-list">
@@ -427,35 +455,42 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
           </>
         ) : (
           <>
-            <div className="month-picker">
-              <select value={month} onChange={e => setMonth(e.target.value)}>
-                {monthOptions.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
-              </select>
+            {spanPicker}
+
+            <div className="card balance-card">
+              <div className="balance-label">{span === 'all' ? 'いま貯まっている額' : '増えた貯金'}</div>
+              <div className={`balance-main ${savingsCurrent.net < 0 ? 'remaining-negative' : savingsCurrent.net > 0 ? 'remaining-positive' : ''}`}>
+                {span === 'all' ? `${savingsCurrent.net.toLocaleString()}円` : signed(savingsCurrent.net)}
+              </div>
+              <div className="balance-delta">
+                {span === 'all'
+                  ? `叶えたウィッシュ ${fulfilledCount}件・貯金中 ${activeWishCount}件`
+                  : savingsPrev ? `${prevName}は ${signed(savingsPrev.net)}` : `${prevName}の記録はありません`}
+              </div>
+              <div className="balance-split">
+                <div>
+                  <div className="k"><i style={{ background: theme.accent }} />貯めた額</div>
+                  <div className="v">{savingsCurrent.earned.toLocaleString()}円</div>
+                  {savingsPrev && <div className="d">{prevName}比 {signed(savingsCurrent.earned - savingsPrev.earned)}</div>}
+                </div>
+                <div>
+                  <div className="k"><i style={{ background: EXPENSE_COLOR }} />使った額</div>
+                  <div className="v">{savingsCurrent.used.toLocaleString()}円</div>
+                  {savingsPrev && <div className="d">{prevName}比 {signed(savingsCurrent.used - savingsPrev.used)}</div>}
+                </div>
+              </div>
             </div>
 
+            <div className="section-header">
+              <h3>{span === 'month' ? '6か月の推移' : span === 'year' ? `${year}年の月別` : '年別の推移'}</h3>
+            </div>
             <div className="card">
-              <Bars data={savingsByMonth} color={theme.accent} highlight={month} />
+              <Bars data={savingsTrend} color={theme.accent} highlight={span === 'month' ? month : undefined} />
             </div>
 
-            <div className="card">
-              <div className="calc-row">
-                <span>{monthLabel(month)}に貯めた額</span>
-                <span>{monthEarned.toLocaleString()}円</span>
-              </div>
-              <div className="calc-row">
-                <span>取り崩した額</span>
-                <span>−{monthWithdrawn.toLocaleString()}円</span>
-              </div>
-              <hr className="divider" />
-              <div className="calc-total">
-                <span>差し引き</span>
-                <span>{(monthEarned - monthWithdrawn).toLocaleString()}円</span>
-              </div>
-            </div>
-
-            <div className="section-header"><h3>何で貯めたか</h3></div>
+            <div className="section-header"><h3>貯金内訳</h3></div>
             {taskRanking.length === 0 ? (
-              <p className="empty-hint">この月の記録がありません</p>
+              <p className="empty-hint">この期間の記録がありません</p>
             ) : (
               <ul className="item-list">
                 {taskRanking.map(([label, value]) => (
@@ -465,7 +500,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
                       <span className="row-main">
                         <span className="row-title">{label}</span>
                         <span className="bar">
-                          <span className="bar-fill" style={{ width: `${(value / monthEarned) * 100}%`, background: theme.accent }} />
+                          <span className="bar-fill" style={{ width: `${(value / savingsCurrent.earned) * 100}%`, background: theme.accent }} />
                         </span>
                       </span>
                       <span className="row-amount">{value.toLocaleString()}円</span>
@@ -475,67 +510,43 @@ export default function AnalysisPage({ entries, genres, tags, tasks, savingsEven
               </ul>
             )}
 
-            <div className="section-header"><h3>デイリーミッションの達成率</h3></div>
+            <div className="section-header"><h3>繰り返しタスク</h3></div>
             {dailyStats.length === 0 ? (
               <p className="empty-hint">繰り返しタスクがありません</p>
             ) : (
-              <ul className="item-list">
-                {dailyStats.map(({ task, done, rate, color, textColor }) => (
-                  <li key={task.id}>
-                    <div className="row-card" style={{ cursor: 'default' }}>
-                      <span className="genre-dot" style={{ background: `${color}33`, width: 34, height: 34, fontSize: 17 }}>
-                        {task.icon || <PiClipboardText />}
-                      </span>
-                      <span className="row-main">
-                        <span className="row-title">{task.name}</span>
-                        <span className="bar">
-                          <span className="bar-fill" style={{ width: `${rate * 100}%`, background: color }} />
+              <>
+                <ul className="item-list">
+                  {dailyStats.map(({ task, done, denominator, rate, color, textColor, streak, best }) => (
+                    <li key={task.id}>
+                      <button className="row-card" onClick={() => onOpenTask(task.id)}>
+                        <span className="genre-dot" style={{ background: `${color}33`, width: 34, height: 34, fontSize: 17 }}>
+                          {task.icon || <PiClipboardText />}
                         </span>
-                      </span>
-                      <span className="row-right">
-                        <span className="row-note">{done} / {denominator}日</span>
-                        <span className="row-amount" style={{ color: textColor, fontSize: '0.8rem' }}>
-                          {Math.round(rate * 100)}%
+                        <span className="row-main">
+                          <span className="row-title">{task.name}</span>
+                          <span className="bar">
+                            <span className="bar-fill" style={{ width: `${rate * 100}%`, background: color }} />
+                          </span>
+                          <span className="row-sub">
+                            <PiFire style={{ verticalAlign: '-2px' }} /> 連続{streak}日・最長{best}日
+                          </span>
                         </span>
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+                        <span className="row-right">
+                          <span className="row-note">{done} / {denominator}日</span>
+                          <span className="row-amount" style={{ color: textColor, fontSize: '0.8rem' }}>
+                            {Math.round(rate * 100)}%
+                          </span>
+                        </span>
+                        <span className="row-chevron">›</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
 
-            <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
-              {month === thisMonth() ? '今月は本日までの日数で計算しています' : `${monthLabel(month)}の日数で計算しています`}
-            </p>
-
-            <div className="section-header"><h3>{monthLabel(month)}の記録</h3></div>
-            {monthEvents.length === 0 ? (
-              <p className="empty-hint">この月の記録がありません</p>
-            ) : (
-              <ul className="item-list">
-                {monthEvents.map(ev => (
-                  <li key={ev.id}>
-                    <div className="row-card" style={{ cursor: 'default' }}>
-                      <span
-                        className="genre-dot"
-                        style={{ background: `${ev.amount < 0 ? '#e53e3e' : theme.accent}33`, width: 34, height: 34, fontSize: 17 }}
-                      >
-                        {ev.amount < 0 ? <PiScissors /> : <PiPiggyBank />}
-                      </span>
-                      <span className="row-main">
-                        <span className="row-title">{ev.label}</span>
-                        <span className="row-sub">{ev.date}</span>
-                      </span>
-                      <span
-                        className="row-amount"
-                        style={{ color: ev.amount < 0 ? '#e53e3e' : theme.accent }}
-                      >
-                        {ev.amount < 0 ? '−' : '+'}{Math.abs(ev.amount).toLocaleString()}円
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
+                  {dailyNote}<br />タップすると、日ごとの記録をカレンダーで見られます
+                </p>
+              </>
             )}
           </>
         )}

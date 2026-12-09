@@ -23,6 +23,13 @@ export function thisMonth() {
   return monthOf(todayStr())
 }
 
+/** YYYY-MM を n か月ずらす */
+export function shiftMonth(month: string, n: number) {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
 /** YYYY-MM → 2026年7月（先頭の0は落とす） */
 export function monthLabel(month: string) {
   const [y, m] = month.split('-')
@@ -57,6 +64,13 @@ export function daysCounted(month: string) {
   const full = new Date(y, m, 0).getDate()
   if (month !== thisMonth()) return full
   return Math.min(full, new Date().getDate())
+}
+
+/** 2つの YYYY-MM-DD の間の日数（to − from） */
+export function daysBetween(from: string, to: string) {
+  const [y1, m1, d1] = from.split('-').map(Number)
+  const [y2, m2, d2] = to.split('-').map(Number)
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000)
 }
 
 /** 直近n日分の日付を古い順で返す（ハビットトラッカーのドット列用） */
@@ -131,4 +145,39 @@ export function recentAchieved<T>(items: T[], dateOf: (item: T) => string, thisM
   const prev = items.filter(i => monthOf(dateOf(i)) === lastMonth)
   if (prev.length > 0) return { label: '先月', items: prev }
   return { label: '', items: [] as T[] }
+}
+
+/** 前日の YYYY-MM-DD */
+function prevDay(date: string) {
+  const [y, m, d] = date.split('-').map(Number)
+  return dateStr(new Date(y, m - 1, d - 1))
+}
+
+/**
+ * いま続いている連続日数。今日まだ達成していなくても、昨日まで続いていれば途切れていない扱いにする
+ * （朝に見て 0 日と出ると、その日のやる気を削ぐため）。
+ */
+export function currentStreak(dates: string[], today = todayStr()) {
+  const set = new Set(dates)
+  let day = set.has(today) ? today : prevDay(today)
+  let n = 0
+  while (set.has(day)) {
+    n++
+    day = prevDay(day)
+  }
+  return n
+}
+
+/** これまでで最長の連続日数 */
+export function bestStreak(dates: string[]) {
+  const sorted = [...new Set(dates)].sort()
+  let best = 0
+  let run = 0
+  let prev = ''
+  for (const d of sorted) {
+    run = prev && prevDay(d) === prev ? run + 1 : 1
+    best = Math.max(best, run)
+    prev = d
+  }
+  return best
 }
