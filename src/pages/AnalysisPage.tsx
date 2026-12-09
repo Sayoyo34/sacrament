@@ -100,11 +100,8 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
   const keyOf = (date: string) => (span === 'all' ? yearOf(date) : monthOf(date))
   const trend: FlowPoint[] = trendKeys.map(k => {
     const f = sumFlow(flows.filter(e => keyOf(e.date) === k))
-    const label = span === 'all'
-      ? `${k}年`
-      : span === 'month' && (k.endsWith('-01') || k === trendKeys[0])
-        ? `${k.slice(2, 4)}/${Number(k.split('-')[1])}`
-        : `${Number(k.split('-')[1])}月`
+    // 軸は「○月」だけ。何年かはふきだしで出す
+    const label = span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`
     return { key: k, label, income: f.income, expense: f.expense }
   })
   const trendTotal = trend.reduce((s, t) => ({ income: s.income + t.income, expense: s.expense + t.expense }), { income: 0, expense: 0 })
@@ -189,13 +186,10 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
     : span === 'year'
       ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
       : [...yearOptions].reverse()
-  const savingsTrend = savingsTrendKeys.map((k, i) => ({
+  const savingsTrend = savingsTrendKeys.map(k => ({
     key: k,
-    label: span === 'all'
-      ? `${k}年`
-      : span === 'year'
-        ? `${Number(k.split('-')[1])}`
-        : i === 0 || k.endsWith('-01') ? `${k.slice(2, 4)}/${Number(k.split('-')[1])}` : `${Number(k.split('-')[1])}月`,
+    // 軸は「○月」だけ。何年かはふきだしで出す
+    label: span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`,
     value: savingsEvents
       .filter(e => keyOf(e.date) === k && e.amount > 0)
       .reduce((s, e) => s + e.amount, 0),

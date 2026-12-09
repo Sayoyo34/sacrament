@@ -1206,13 +1206,46 @@
   height: 100%;
 }
 
-.bar-value {
-  font-size: 0.6rem;
+/* 金額のふきだし（列に触れたときだけ出す） */
+.bar-chart.has-tip { position: relative; padding-top: 0.75rem; }
+.bar-col { touch-action: manipulation; }
+.bar-tip {
+  position: absolute;
+  top: -0.5rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 10px;
+  background: #57524e;
+  color: #fff;
+  font-size: 0.72rem;
   font-family: var(--mono);
-  color: var(--text);
-  height: 1rem;
   white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  /* パッと出ると目に障るので、少し下から浮かび上がるように出し、消すときもゆっくり消す */
+  animation: bar-tip-in 0.22s ease-out;
+  transition: opacity 0.2s ease, translate 0.2s ease;
 }
+.bar-tip.hide { opacity: 0; translate: 0 4px; }
+@keyframes bar-tip-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-tip { animation: none; transition: none; }
+}
+.bar-tip-label { font-size: 0.65rem; opacity: 0.75; }
+.bar-tip-value { font-weight: 700; font-size: 0.85rem; }
+.bar-tip-row { display: flex; align-items: center; gap: 0.3rem; font-weight: 700; }
+.bar-tip-row i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+.bar-col.tip-on .bar-bar { filter: brightness(1.1); }
+.bar-label { white-space: nowrap; }
+/* 12本並ぶときは「12月」が収まるよう軸の文字を小さくする */
+.bar-chart.many .bar-label { font-size: 0.6rem; }
 
 .bar-stack {
   flex: 1;
