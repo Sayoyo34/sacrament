@@ -1,4 +1,4 @@
-import type { Genre, Goal, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
+import type { Genre, Goal, LedgerEntry, OshiEvent, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
 import { supabase } from './supabaseClient'
 import { normalizeAppData } from './normalize'
 
@@ -11,6 +11,7 @@ export interface AppData {
   goals: Goal[]
   genres: Genre[]
   tags: Tag[]
+  oshiEvents: OshiEvent[]
 }
 
 /** このタブ自身の書き込みをRealtimeで受け取ってもループしないよう、書き込みごとに印を付ける */
@@ -40,7 +41,10 @@ function stableStringify(value: unknown): string {
 
 /** データの指紋（cyrb53）。前回同期時点の状態を丸ごと保存すると容量が倍になるので、ハッシュだけ持つ */
 export function fingerprint(data: AppData): string {
-  const str = stableStringify(data)
+  // イベントが1件も無いうちは、イベントを入れる前の版と同じ指紋にする。
+  // 前回同期の指紋が変わると、どちらも変わっていないのに競合の確認が出てしまうため
+  const { oshiEvents, ...rest } = data
+  const str = stableStringify(oshiEvents && oshiEvents.length > 0 ? data : rest)
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57
   for (let i = 0; i < str.length; i++) {
     const ch = str.charCodeAt(i)
@@ -77,7 +81,7 @@ export function saveSyncBackup(side: 'local' | 'cloud', data: AppData) {
 
 function isBlank(d: AppData): boolean {
   // ジャンルは初期値が入っているので見ない
-  return [d.wallets, d.entries, d.planItems, d.tasks, d.savingsEvents, d.goals, d.tags].every(a => a.length === 0)
+  return [d.wallets, d.entries, d.planItems, d.tasks, d.savingsEvents, d.goals, d.tags, d.oshiEvents].every(a => a.length === 0)
 }
 
 /**

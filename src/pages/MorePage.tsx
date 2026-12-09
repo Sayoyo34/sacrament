@@ -261,9 +261,10 @@ export default function MorePage({
         <SubPage title="タグ管理" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
           <LabelListPage
             kind="タグ"
-            hint="1つの項目に何個でも付けられます。#推しの名前 など、推し別・現場別で絞り込むのに使います。"
+            hint="1つの項目に何個でも付けられます。推しの名前のタグは「推しのタグ」にすると、分析の「推し・イベント分析」で推しごとに集計されます。"
             items={tags}
             withIcon={false}
+            withOshi
             prefix="#"
             accent={theme.accent}
             onSave={onSaveTag}

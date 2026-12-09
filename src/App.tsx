@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import type { FulfilledWish, Genre, Goal, GoalDraft, GoalRow, LedgerEntry, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
+import type { FulfilledWish, Genre, Goal, GoalDraft, GoalRow, LedgerEntry, OshiEvent, PlanItem, SavingsEvent, Tag, Task, Wallet } from './types'
 import LedgerPage, { type EntryDraft, type WalletDraft } from './pages/LedgerPage'
 import PlansPage from './pages/PlansPage'
 import type { PlanDraft } from './plans'
@@ -9,6 +9,7 @@ import AnalysisPage from './pages/AnalysisPage'
 import MorePage from './pages/MorePage'
 import BottomNav from './components/BottomNav'
 import type { LabelDraft } from './components/LabelListPage'
+import type { EventDraft } from './components/EventSheet'
 import { DEFAULT_GENRES, load, normalizeWallet, resetAll, save } from './storage'
 import type { Page } from './theme'
 import { generateId, todayStr } from './utils'
@@ -38,6 +39,7 @@ export default function App() {
   const [goals, setGoals] = useState<Goal[]>(() => load('goals', []))
   const [genres, setGenres] = useState<Genre[]>(() => load('genres', DEFAULT_GENRES))
   const [tags, setTags] = useState<Tag[]>(() => load('tags', []))
+  const [oshiEvents, setOshiEvents] = useState<OshiEvent[]>(() => load('oshiEvents', []))
 
   useEffect(() => { save('wallets', wallets) }, [wallets])
   useEffect(() => { save('entries', entries) }, [entries])
@@ -47,6 +49,7 @@ export default function App() {
   useEffect(() => { save('goals', goals) }, [goals])
   useEffect(() => { save('genres', genres) }, [genres])
   useEffect(() => { save('tags', tags) }, [tags])
+  useEffect(() => { save('oshiEvents', oshiEvents) }, [oshiEvents])
 
   // ── クラウド同期（任意ログイン） ─────────
   const [session, setSession] = useState<Session | null>(null)
@@ -62,7 +65,7 @@ export default function App() {
   // オフラインから復帰したら取り直し／送り直すためのきっかけ
   const [retryTick, setRetryTick] = useState(0)
 
-  const appData: AppData = { wallets, entries, planItems, tasks, savingsEvents, goals, genres, tags }
+  const appData: AppData = { wallets, entries, planItems, tasks, savingsEvents, goals, genres, tags, oshiEvents }
   const appDataRef = useRef(appData)
   appDataRef.current = appData
 
@@ -80,6 +83,7 @@ export default function App() {
     setGoals(cloud.goals)
     setGenres(cloud.genres)
     setTags(cloud.tags)
+    setOshiEvents(cloud.oshiEvents)
   }
 
   useEffect(() => {
@@ -170,7 +174,7 @@ export default function App() {
     }, 800)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, syncReady, retryTick, wallets, entries, planItems, tasks, savingsEvents, goals, genres, tags])
+  }, [userId, syncReady, retryTick, wallets, entries, planItems, tasks, savingsEvents, goals, genres, tags, oshiEvents])
 
   async function signInWithEmail(email: string): Promise<string | null> {
     const { error } = await supabase.auth.signInWithOtp({
@@ -207,20 +211,28 @@ export default function App() {
   // ── 家計簿 ─────────────────────────────
   function saveEntry(d: EntryDraft) {
     const signed = d.type === 'expense' ? -Math.abs(d.amount) : Math.abs(d.amount)
+    // イベントに入れるのは支出だけ。収入に切り替えたら外す
+    const eventId = d.type === 'expense' ? d.eventId : ''
     if (d.id === null) {
       setEntries(prev => [...prev, {
         id: generateId(), walletId: d.walletId, label: d.label, amount: signed,
         date: d.date, genreId: d.genreId, tagIds: d.tagIds, memo: d.memo, transfer: false,
         ...(d.planId ? { planId: d.planId } : {}),
+        ...(eventId ? { eventId } : {}),
       }])
       setWallets(prev => prev.map(w => w.id === d.walletId ? { ...w, balance: w.balance + signed } : w))
       return
     }
     const old = entries.find(e => e.id === d.id)
     if (!old) return
-    setEntries(prev => prev.map(e => e.id === d.id
-      ? { ...e, walletId: d.walletId, label: d.label, amount: signed, date: d.date, genreId: d.genreId, tagIds: d.tagIds, memo: d.memo }
-      : e))
+    setEntries(prev => prev.map(e => {
+      if (e.id !== d.id) return e
+      const { eventId: _old, ...rest } = e
+      return {
+        ...rest, walletId: d.walletId, label: d.label, amount: signed, date: d.date, genreId: d.genreId, tagIds: d.tagIds, memo: d.memo,
+        ...(eventId ? { eventId } : {}),
+      }
+    }))
     setWallets(prev => prev.map(w => {
       let balance = w.balance
       if (w.id === old.walletId) balance -= old.amount
@@ -579,12 +591,18 @@ export default function App() {
   }
 
   function saveTag(d: LabelDraft): string {
+    // 推しの印は付いているときだけ持たせる（付けたことのないタグのデータは今までと同じ形のまま）
+    const oshi = d.oshi ? { oshi: true } : {}
     if (d.id === null) {
       const id = generateId()
-      setTags(prev => [...prev, { id, name: d.name, color: d.color }])
+      setTags(prev => [...prev, { id, name: d.name, color: d.color, ...oshi }])
       return id
     }
-    setTags(prev => prev.map(t => t.id === d.id ? { ...t, name: d.name, color: d.color } : t))
+    setTags(prev => prev.map(t => {
+      if (t.id !== d.id) return t
+      const { oshi: _old, ...rest } = t
+      return { ...rest, name: d.name, color: d.color, ...(d.oshi === undefined ? (t.oshi ? { oshi: true } : {}) : oshi) }
+    }))
     return d.id
   }
 
@@ -595,6 +613,34 @@ export default function App() {
       ? { ...e, tagIds: e.tagIds.filter(x => !ids.includes(x)) } : e))
     setPlanItems(prev => prev.map(p => p.tagIds.some(x => ids.includes(x))
       ? { ...p, tagIds: p.tagIds.filter(x => !ids.includes(x)) } : p))
+    setOshiEvents(prev => prev.map(ev => ev.tagIds.some(x => ids.includes(x))
+      ? { ...ev, tagIds: ev.tagIds.filter(x => !ids.includes(x)) } : ev))
+  }
+
+  // ── イベント（ライブ・ゲーム内イベントなど） ──
+  /** 保存したイベントの id を返す。家計簿の入力中にその場で作ったとき、作ったイベントを選ぶのに使う */
+  function saveEvent(d: EventDraft): string {
+    const body = {
+      name: d.name, startDate: d.startDate, endDate: d.endDate || d.startDate,
+      place: d.place, tagIds: d.tagIds, memo: d.memo,
+    }
+    if (d.id === null) {
+      const id = generateId()
+      setOshiEvents(prev => [...prev, { id, ...body }])
+      return id
+    }
+    setOshiEvents(prev => prev.map(ev => ev.id === d.id ? { ...ev, ...body } : ev))
+    return d.id
+  }
+
+  /** イベントを消しても記録は消さず、イベントから外すだけにする */
+  function removeEvent(id: string) {
+    setOshiEvents(prev => prev.filter(ev => ev.id !== id))
+    setEntries(prev => prev.map(e => {
+      if (e.eventId !== id) return e
+      const { eventId: _old, ...rest } = e
+      return rest
+    }))
   }
 
   function removeTags(ids: string[]) {
@@ -624,6 +670,7 @@ export default function App() {
     setGoals([])
     setGenres(DEFAULT_GENRES)
     setTags([])
+    setOshiEvents([])
     setPage('ledger')
   }
 
@@ -715,8 +762,10 @@ export default function App() {
             planItems={planItems}
             genres={genres}
             tags={tags}
+            oshiEvents={oshiEvents}
             totalBalance={totalBalance}
             onSaveEntry={saveEntry}
+            onSaveEvent={saveEvent}
             onRemoveEntry={removeEntry}
             onSaveWallet={saveWallet}
             onRemoveWallet={removeWallet}
@@ -747,7 +796,10 @@ export default function App() {
             tasks={tasks}
             goals={goals}
             savingsEvents={realSavingsEvents}
+            oshiEvents={oshiEvents}
             onOpenTask={openTaskDetail}
+            onSaveEvent={saveEvent}
+            onRemoveEvent={removeEvent}
           />
         )}
         {/*

@@ -28,6 +28,23 @@ export interface Tag {
   id: string;
   name: string;
   color: string;
+  /** 推しの名前のタグ。分析の「推し・イベント分析」で推しごとに集計する */
+  oshi?: boolean;
+}
+
+/**
+ * ライブやゲーム内イベントなど、推し活の1回分のまとまり。
+ * 1日で終わらないもの（ゲームのイベント期間など）もあるので期間で持つ。
+ * 記録は日付ではなく LedgerEntry.eventId で紐付ける（チケット代は前の月に払うことがあるため）
+ */
+export interface OshiEvent {
+  id: string;
+  name: string;
+  startDate: string;  // YYYY-MM-DD
+  endDate: string;    // YYYY-MM-DD。1日だけなら startDate と同じ
+  place: string;      // 会場。ゲーム内イベントなどは ''
+  tagIds: string[];   // 推しのタグ
+  memo: string;
 }
 
 export interface LedgerEntry {
@@ -41,6 +58,7 @@ export interface LedgerEntry {
   memo: string;
   transfer: boolean;  // true = 口座間の振替（クレカの引き落としなど）。収支・ジャンル分析からは除く
   planId?: string;    // 定期支出から記録したときの元の PlanItem。その回が記録済みかの判定に使う
+  eventId?: string;   // 入れたイベント（OshiEvent）。支出だけに付ける
 }
 
 /** 固定額の定期支出。クレジットカードは口座（Wallet）側の isCredit で扱う */

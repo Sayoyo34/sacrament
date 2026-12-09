@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { PiEye, PiPalette, PiTag } from 'react-icons/pi'
+import { PiEye, PiHeart, PiPalette, PiTag } from 'react-icons/pi'
 import ConfirmModal from './ConfirmModal'
-import DetailModal, { DetailBlock, DetailRow } from './DetailModal'
+import DetailModal, { DetailBlock, DetailRow, ReadValue } from './DetailModal'
 import EditableList, { EditToolbar, ReorderButton, type EditRow } from './EditableList'
 import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from './Swatches'
@@ -14,6 +14,8 @@ export interface LabelItem {
   name: string
   color: string
   icon?: string
+  /** 推しのタグか（タグだけ） */
+  oshi?: boolean
 }
 
 export interface LabelDraft {
@@ -23,6 +25,8 @@ export interface LabelDraft {
   icon: string
   /** ジャンルを新しく作るときの種類（支出／収入）。編集では今の種類を保つ */
   genreKind?: GenreKind
+  /** 推しのタグか。タグ管理からだけ渡す（省くと今の設定のまま） */
+  oshi?: boolean
 }
 
 interface Props {
@@ -34,6 +38,8 @@ interface Props {
   prefix?: string          // タグ表示用の '#'
   /** 名前欄の例。省略するとジャンル／タグ向けの既定の例 */
   namePlaceholder?: string
+  /** タグ管理で「推し」の印を付けられるようにする */
+  withOshi?: boolean
   accent: string
   onSave: (draft: LabelDraft) => void
   onRemove: (ids: string[]) => void
@@ -42,7 +48,7 @@ interface Props {
 
 /** ジャンル / タグの一覧。SubPage の中身として使う */
 export default function LabelListPage({
-  kind, hint, items, withIcon, prefix = '', namePlaceholder, accent, onSave, onRemove, onApplyEdit,
+  kind, hint, items, withIcon, prefix = '', namePlaceholder, withOshi = false, accent, onSave, onRemove, onApplyEdit,
 }: Props) {
   const [draft, setDraft] = useState<LabelDraft | null>(null)
   const [error, setError] = useState('')
@@ -53,7 +59,7 @@ export default function LabelListPage({
 
   function openNew() {
     setError('')
-    setDraft({ id: null, name: '', color: PALETTE[0], icon: withIcon ? ICONS[0] : '' })
+    setDraft({ id: null, name: '', color: PALETTE[0], icon: withIcon ? ICONS[0] : '', ...(withOshi ? { oshi: false } : {}) })
   }
 
   /** true を返すと詳細表示に戻る。新規はそのまま閉じて一覧へ */
@@ -84,6 +90,7 @@ export default function LabelListPage({
       <span className="row-main">
         <span className="row-title" style={{ color: readableColor(it.color) }}>{prefix}{it.name}</span>
       </span>
+      {withOshi && it.oshi && <span className="row-chip">推し</span>}
     </>
   )
 
@@ -128,7 +135,7 @@ export default function LabelListPage({
                 className="row-card"
                 onClick={() => {
                   setError('')
-                  setDraft({ id: it.id, name: it.name, color: it.color, icon: it.icon ?? '' })
+                  setDraft({ id: it.id, name: it.name, color: it.color, icon: it.icon ?? '', ...(withOshi ? { oshi: !!it.oshi } : {}) })
                 }}
               >
                 {label(it)}
@@ -185,6 +192,20 @@ export default function LabelListPage({
               <ColorSwatches value={draft.color} onChange={color => setDraft({ ...draft, color })} />
             </div>
           </DetailBlock>
+
+          {withOshi && (
+            <DetailRow
+              icon={<PiHeart />}
+              label="推し"
+              value={<ReadValue muted={!draft.oshi}>{draft.oshi ? '推しのタグ' : 'ふつうのタグ'}</ReadValue>}
+            >
+              <div className="type-toggle">
+                <button className={draft.oshi ? 'btn-sub' : ''} onClick={() => setDraft({ ...draft, oshi: false })}>ふつうのタグ</button>
+                <button className={!draft.oshi ? 'btn-sub' : ''} onClick={() => setDraft({ ...draft, oshi: true })}>推しのタグ</button>
+              </div>
+              <p className="summary" style={{ marginTop: '0.4rem' }}>推しのタグにすると、分析の「推し・イベント分析」で推しごとに集計されます</p>
+            </DetailRow>
+          )}
 
           <DetailRow icon={<PiEye />} label="表示例" value={null}>
             <span className="detail-value" style={{ color: readableColor(draft.color), fontFamily: 'inherit' }}>
