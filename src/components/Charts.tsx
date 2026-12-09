@@ -64,18 +64,27 @@ export function Donut({ slices, total, caption, size = 190, thickness = 34 }: {
 }
 
 /** 月別などの棒グラフ */
+/** 1.4万 のように縮めた金額。1万未満はそのまま */
+function shortYen(n: number) {
+  if (n < 10000) return n.toLocaleString()
+  const man = n / 10000
+  return `${man >= 10 ? Math.round(man) : Math.round(man * 10) / 10}万`
+}
+
 export function Bars({ data, color, highlight }: {
   data: { key: string; label: string; value: number }[]
   color: string
   highlight?: string
 }) {
   const max = Math.max(1, ...data.map(d => d.value))
+  // 本数が多いとスマホ幅で数字が重なるので、万単位に縮めて出す
+  const compact = data.length > 6
 
   return (
     <div className="bar-chart">
       {data.map(d => (
         <div key={d.key} className="bar-col">
-          <span className="bar-value">{d.value > 0 ? d.value.toLocaleString() : ''}</span>
+          <span className="bar-value">{d.value > 0 ? (compact ? shortYen(d.value) : d.value.toLocaleString()) : ''}</span>
           <span className="bar-stack">
             <span
               className="bar-bar"

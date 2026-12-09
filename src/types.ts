@@ -65,7 +65,7 @@ export interface PlanItem {
   order: number;
 }
 
-/** 'once' = 一度きりのタスク, 'daily' = 毎日繰り返すデイリーミッション */
+/** 'once' = 一度きりのタスク, 'daily' = 毎日の繰り返しタスク */
 export type TaskRepeat = 'once' | 'daily';
 
 export interface Task {
@@ -79,6 +79,8 @@ export interface Task {
   color: string;            // #rrggbb。'' = テーマ色
   goalId: string;           // 貯めた分の行き先。'' = 指定なし
   order: number;
+  /** 登録した日（YYYY-MM-DD）。全期間の達成率の分母に使う。これより前に作ったタスクには無い */
+  createdAt?: string;
 }
 
 /** 貯金目標に実績を足した表示用の行。'' は行き先を決めていない分 */

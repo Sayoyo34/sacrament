@@ -228,7 +228,7 @@ export default function MorePage({
 
       {view === 'genres' && (
         <SubPage title="ジャンル管理" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
-          <div className="type-toggle" style={{ marginBottom: '0.75rem' }}>
+          <div className="type-toggle pill-toggle" style={{ marginBottom: '0.75rem' }}>
             <button
               className={genreKind !== 'expense' ? 'btn-sub' : ''}
               style={genreKind === 'expense' ? { background: theme.accent } : undefined}

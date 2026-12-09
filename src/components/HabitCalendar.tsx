@@ -1,27 +1,22 @@
 import { dateStr, todayStr } from '../utils'
 
-export interface HabitTrack {
-  id: string
-  color: string
-  completedDates: string[]
-}
-
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
-/** 「すべて」表示で1マスに並べるドットの上限。超えた分は +n で示す */
-const DOT_LIMIT = 4
 
 /**
- * 繰り返しタスクの達成をひと月分のカレンダーで見せる。
- * タスクが1つなら達成日をその色で塗り、複数ならマスの中に達成したタスクの色のドットを並べる。
+ * 繰り返しタスクのひと月分の達成カレンダー。達成した日をタスクの色で塗る。
+ * onToggle を渡すと、今日までの日をタップして達成の記録・取り消しができる。
  */
-export default function HabitCalendar({ month, tracks }: { month: string; tracks: HabitTrack[] }) {
+export default function HabitCalendar({ month, color, completedDates, onToggle }: {
+  month: string
+  color: string
+  completedDates: string[]
+  onToggle?: (date: string) => void
+}) {
   const [y, m] = month.split('-').map(Number)
   const first = new Date(y, m - 1, 1)
   const daysInMonth = new Date(y, m, 0).getDate()
   const today = todayStr()
-  const single = tracks.length === 1
-
-  const doneSets = tracks.map(t => ({ color: t.color, dates: new Set(t.completedDates) }))
+  const done = new Set(completedDates)
 
   // 先頭は曜日に合わせて空マスで埋める
   const cells: (string | null)[] = [
@@ -36,23 +31,24 @@ export default function HabitCalendar({ month, tracks }: { month: string; tracks
       ))}
       {cells.map((date, i) => {
         if (!date) return <span key={`blank-${i}`} />
-        const done = doneSets.filter(s => s.dates.has(date))
+        const on = done.has(date)
         const future = date > today
-        const filled = single && done.length > 0
+        const className = `habit-cal-day${date === today ? ' today' : ''}${future ? ' future' : ''}`
+        const style = on ? { background: `${color}40`, borderColor: color } : undefined
+        const n = <span className="n">{Number(date.slice(8))}</span>
+        if (!onToggle || future) return <span key={date} className={className} style={style}>{n}</span>
         return (
-          <span
+          <button
             key={date}
-            className={`habit-cal-day${date === today ? ' today' : ''}${future ? ' future' : ''}`}
-            style={filled ? { background: `${done[0].color}40`, borderColor: done[0].color } : undefined}
+            type="button"
+            className={className}
+            style={style}
+            aria-pressed={on}
+            aria-label={`${Number(date.slice(5, 7))}月${Number(date.slice(8))}日 ${on ? '達成済み' : '未達成'}`}
+            onClick={() => onToggle(date)}
           >
-            <span className="n">{Number(date.slice(8))}</span>
-            {!single && (
-              <span className="dots">
-                {done.slice(0, DOT_LIMIT).map((s, k) => <i key={k} style={{ background: s.color }} />)}
-                {done.length > DOT_LIMIT && <em>+{done.length - DOT_LIMIT}</em>}
-              </span>
-            )}
-          </span>
+            {n}
+          </button>
         )
       })}
     </div>

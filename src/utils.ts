@@ -23,6 +23,13 @@ export function thisMonth() {
   return monthOf(todayStr())
 }
 
+/** YYYY-MM を n か月ずらす */
+export function shiftMonth(month: string, n: number) {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
 /** YYYY-MM → 2026年7月（先頭の0は落とす） */
 export function monthLabel(month: string) {
   const [y, m] = month.split('-')
@@ -57,6 +64,13 @@ export function daysCounted(month: string) {
   const full = new Date(y, m, 0).getDate()
   if (month !== thisMonth()) return full
   return Math.min(full, new Date().getDate())
+}
+
+/** 2つの YYYY-MM-DD の間の日数（to − from） */
+export function daysBetween(from: string, to: string) {
+  const [y1, m1, d1] = from.split('-').map(Number)
+  const [y2, m2, d2] = to.split('-').map(Number)
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000)
 }
 
 /** 直近n日分の日付を古い順で返す（ハビットトラッカーのドット列用） */

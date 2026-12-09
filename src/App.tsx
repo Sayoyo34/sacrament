@@ -25,6 +25,9 @@ export default function App() {
   const [page, setPage] = useState<Page>('ledger')
   /** 達成済みウィッシュの詳細から「家計簿の記録を見る」で開く記録 */
   const [ledgerFocusId, setLedgerFocusId] = useState<string | null>(null)
+  const [taskFocusId, setTaskFocusId] = useState<string | null>(null)
+  /** 分析からタスクの詳細を開いている間 true。ページは移らず、詳細シートだけを重ねる */
+  const [taskPeek, setTaskPeek] = useState(false)
 
   // 古い版のデータで欄が欠けていても動くよう、読み込み時にも既定値を入れる
   const [wallets, setWallets] = useState<Wallet[]>(() => load<Parameters<typeof normalizeWallet>[0][]>('wallets', []).map(normalizeWallet))
@@ -338,11 +341,13 @@ export default function App() {
       setTasks(prev => [...prev, {
         id: generateId(), name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat,
         timerMinutes: minutes, completedDates: [], icon: d.icon, color: d.color, goalId: d.goalId, order,
+        createdAt: todayStr(),
       }])
       return
     }
     setTasks(prev => prev.map(t => t.id === d.id
-      ? { ...t, name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat, timerMinutes: minutes, icon: d.icon, color: d.color, goalId: d.goalId }
+      // 繰り返しかどうかは作るときだけ決める（一度きりに変えると過去の達成で「達成済み」に固まるため）
+      ? { ...t, name: d.name, bonusAmount: d.bonusAmount, timerMinutes: minutes, icon: d.icon, color: d.color, goalId: d.goalId }
       : t))
   }
 
@@ -365,17 +370,17 @@ export default function App() {
     if (removedIds.length) detachTaskEvents(removedIds)
   }
 
-  function completeTask(id: string) {
+  /** 達成にする。date はデイリーの過去の日をあとから記録するときに渡す（未来の日は受け付けない） */
+  function completeTask(id: string, date = todayStr()) {
     const t = tasks.find(x => x.id === id)
-    if (!t) return
-    const today = todayStr()
-    const already = t.repeat === 'daily' ? t.completedDates.includes(today) : t.completedDates.length > 0
+    if (!t || date > todayStr()) return
+    const already = t.repeat === 'daily' ? t.completedDates.includes(date) : t.completedDates.length > 0
     if (already) return
 
-    setTasks(prev => prev.map(x => x.id === id ? { ...x, completedDates: [...x.completedDates, today] } : x))
+    setTasks(prev => prev.map(x => x.id === id ? { ...x, completedDates: [...x.completedDates, date] } : x))
     if (t.bonusAmount > 0) {
       setSavingsEvents(prev => [...prev, {
-        id: generateId(), date: today, amount: t.bonusAmount, taskId: t.id, goalId: t.goalId, label: t.name,
+        id: generateId(), date, amount: t.bonusAmount, taskId: t.id, goalId: t.goalId, label: t.name,
       }])
     }
   }
@@ -384,13 +389,12 @@ export default function App() {
    * 達成を取り消す。取り消せなかったときは理由を返す。
    * 貯めた分がすでに取り崩されていて、消すと貯金額がマイナスになる場合は取り消さない
    */
-  function uncompleteTask(id: string): string | null {
+  function uncompleteTask(id: string, date = todayStr()): string | null {
     const t = tasks.find(x => x.id === id)
     if (!t) return null
-    const today = todayStr()
-    // 一度きりは達成日がいつであれ取り消す。デイリーは今日の分だけ戻す
-    const removedDate = t.repeat === 'daily' ? today : t.completedDates[t.completedDates.length - 1]
-    if (removedDate === undefined) return null
+    // 一度きりは達成日がいつであれ取り消す。デイリーは指定した日（既定は今日）の分だけ戻す
+    const removedDate = t.repeat === 'daily' ? date : t.completedDates[t.completedDates.length - 1]
+    if (removedDate === undefined || !t.completedDates.includes(removedDate)) return null
 
     const event = savingsEvents.find(e => e.taskId === id && e.date === removedDate)
     if (event) {
@@ -526,6 +530,17 @@ export default function App() {
     setPage('ledger')
   }
 
+  /** 分析から、貯金タブのそのタスクの詳細を開く */
+  function openTaskDetail(id: string) {
+    setTaskFocusId(id)
+    setTaskPeek(true)
+  }
+
+  /** 分析から開いたタスクの詳細を閉じたら、重ねていた貯金画面を外す */
+  function handleFocusedTaskClosed() {
+    setTaskPeek(false)
+  }
+
   // ── ジャンル / タグ ────────────────────
   /** 保存した項目の id を返す。項目追加の途中でその場作成した時に、作った先を選ぶのに使う */
   function saveGenre(d: LabelDraft): string {
@@ -659,6 +674,37 @@ export default function App() {
     })
     .sort((a, b) => b.fulfilledAt.localeCompare(a.fulfilledAt))
 
+  const savingsPage = (
+      <SavingsPage
+        tasks={tasks}
+        savingsEvents={savingsEvents}
+        genres={genres}
+        goalRows={goalRows}
+        savingsEarned={savingsEarned}
+        savingsWithdrawn={savingsWithdrawn}
+        totalBalance={totalBalance}
+        wallets={wallets}
+        onSaveTask={saveTask}
+        onRemoveTask={removeTask}
+        onApplyTaskEdit={applyTaskEdit}
+        onCompleteTask={completeTask}
+        onUncompleteTask={uncompleteTask}
+        onSaveGoal={saveGoal}
+        onRemoveGoals={removeGoals}
+        onApplyGoalEdit={applyGoalEdit}
+        onAddSavings={addSavings}
+        onAssignSavings={assignSavings}
+        onSaveGenre={saveGenre}
+        onWithdrawSavings={withdrawSavings}
+        onFulfillWish={fulfillWish}
+        fulfilledWishes={fulfilledWishes}
+        onOpenLedgerEntry={openLedgerEntry}
+        focusTaskId={taskFocusId}
+        onFocusHandled={() => setTaskFocusId(null)}
+        onFocusedTaskClosed={handleFocusedTaskClosed}
+      />
+  )
+
   return (
     <div className="app-shell">
       <div className="page-content">
@@ -682,33 +728,7 @@ export default function App() {
             onFocusHandled={() => setLedgerFocusId(null)}
           />
         )}
-        {page === 'savings' && (
-          <SavingsPage
-            tasks={tasks}
-            savingsEvents={savingsEvents}
-            genres={genres}
-            goalRows={goalRows}
-            savingsEarned={savingsEarned}
-            savingsWithdrawn={savingsWithdrawn}
-            totalBalance={totalBalance}
-            wallets={wallets}
-            onSaveTask={saveTask}
-            onRemoveTask={removeTask}
-            onApplyTaskEdit={applyTaskEdit}
-            onCompleteTask={completeTask}
-            onUncompleteTask={uncompleteTask}
-            onSaveGoal={saveGoal}
-            onRemoveGoals={removeGoals}
-            onApplyGoalEdit={applyGoalEdit}
-            onAddSavings={addSavings}
-            onAssignSavings={assignSavings}
-            onSaveGenre={saveGenre}
-            onWithdrawSavings={withdrawSavings}
-            onFulfillWish={fulfillWish}
-            fulfilledWishes={fulfilledWishes}
-            onOpenLedgerEntry={openLedgerEntry}
-          />
-        )}
+        {page === 'savings' && savingsPage}
         {page === 'plans' && (
           <PlansPage
             planItems={planItems}
@@ -727,8 +747,14 @@ export default function App() {
             tasks={tasks}
             goals={goals}
             savingsEvents={realSavingsEvents}
+            onOpenTask={openTaskDetail}
           />
         )}
+        {/*
+          分析からタスクの詳細を開いたときは、ページは分析のまま、貯金画面を見えない状態で重ねて詳細シートだけを出す
+          （ページごと切り替えると、詳細の後ろで画面が入れ替わって見えるため）
+        */}
+        {taskPeek && page !== 'savings' && <div className="page-peek">{savingsPage}</div>}
         {page === 'more' && (
           <MorePage
             genres={genres}
