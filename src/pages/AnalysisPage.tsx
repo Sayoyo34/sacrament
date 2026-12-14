@@ -67,6 +67,8 @@ export default function AnalysisPage({
   const [filterTags, setFilterTags] = useState<string[]>([])
   const [kind, setKind] = useState<Kind>('expense')
   const [openGenre, setOpenGenre] = useState<string | null>(null)
+  // 推移の下の表（月別収支）。開いた状態で始め、たためるようにする
+  const [showFlowTable, setShowFlowTable] = useState(true)
   // 推し・イベント分析（下位ページ）と、そこから開く推し・イベントの詳細
   const [oshiOpen, setOshiOpen] = useState(false)
   const [oshiTagId, setOshiTagId] = useState<string | null>(null)
@@ -350,6 +352,18 @@ export default function AnalysisPage({
             <div className="card">
               <FlowBars data={trend} highlight={r.unit === 'month' ? month : undefined} onSelect={selectPeriod} />
             </div>
+            <div className="section-header">
+              <h3>{axis.byYear ? '年' : '月'}別収支</h3>
+              <button
+                className="reorder-open"
+                style={{ width: 'auto', padding: '0 0.7rem', fontSize: '0.75rem' }}
+                onClick={() => setShowFlowTable(o => !o)}
+                aria-expanded={showFlowTable}
+              >
+                {showFlowTable ? 'たたむ ⌃' : 'ひらく ⌄'}
+              </button>
+            </div>
+            {showFlowTable && (
             <div className="card">
               <table className="flow-table">
                 <thead>
@@ -387,6 +401,7 @@ export default function AnalysisPage({
                 </tfoot>
               </table>
             </div>
+            )}
 
             <div className="section-header"><h3>内訳</h3></div>
             <div className="type-toggle pill-toggle" style={{ marginBottom: '0.75rem' }}>
