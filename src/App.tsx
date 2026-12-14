@@ -733,10 +733,10 @@ export default function App() {
   }
 
   const unassigned = savingsByGoal.get('')
-  // 予定日のあるウィッシュを日付が近い順に先に、未定のものをその下に並び順で（ウィッシュ一覧・計算画面で同じ順にする）
+  // 予定日が未定のウィッシュを並び順で先に、予定日のあるものをその下に日付が近い順で（ウィッシュ一覧・計算画面で同じ順にする）
   const goalRows: GoalRow[] = [
     ...goals.filter(g => !g.fulfilledAt)
-      .sort((a, b) => (a.dueDate ? 0 : 1) - (b.dueDate ? 0 : 1) || byDueDate(a, b) || a.order - b.order)
+      .sort((a, b) => (a.dueDate ? 1 : 0) - (b.dueDate ? 1 : 0) || byDueDate(a, b) || a.order - b.order)
       .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount, g.tagIds, g.dueDate)),
     // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
     // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
