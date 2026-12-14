@@ -9,11 +9,12 @@ import ConfirmModal from '../components/ConfirmModal'
 import LabelListPage, { type LabelDraft } from '../components/LabelListPage'
 import SubPage from '../components/SubPage'
 import PlanListPage from '../components/PlanListPage'
+import AccountPage from '../components/AccountPage'
 import type { PlanDraft } from '../plans'
 import { themeOf } from '../theme'
 import { CONTACT_FORM_URL } from '../config'
 
-type View = 'menu' | 'plans' | 'genres' | 'tags' | 'events'
+type View = 'menu' | 'plans' | 'genres' | 'tags' | 'events' | 'account'
 
 interface Props {
   genres: Genre[]
@@ -38,8 +39,10 @@ interface Props {
   session: Session | null
   onSignIn: (email: string) => Promise<string | null>
   onPasswordSignIn: (email: string, password: string) => Promise<string | null>
+  onChangeEmail: (email: string) => Promise<string | null>
   onSetPassword: (password: string) => Promise<string | null>
   onSignOut: () => void
+  onDeleteAccount: () => Promise<string | null>
   /** この端末とクラウドのどちらを残すか未選択で、同期を止めている */
   syncPending: boolean
   onOpenSyncConflict: () => void
@@ -48,7 +51,8 @@ interface Props {
 export default function MorePage({
   genres, tags, planItems, wallets, onSavePlan, onRemovePlan, onApplyPlanEdit, onSaveGenre, onRemoveGenres, onApplyGenreEdit,
   onSaveTag, onRemoveTags, onApplyTagEdit, oshiEvents, entries, onSaveEvent, onRemoveEvent, onReset,
-  hasSupabase, session, onSignIn, onPasswordSignIn, onSetPassword, onSignOut, syncPending, onOpenSyncConflict,
+  hasSupabase, session, onSignIn, onPasswordSignIn, onChangeEmail, onSetPassword, onSignOut, onDeleteAccount,
+  syncPending, onOpenSyncConflict,
 }: Props) {
   const theme = themeOf('more')
   const [view, setView] = useState<View>('menu')
@@ -56,44 +60,6 @@ export default function MorePage({
   const [confirmReset, setConfirmReset] = useState(false)
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null)
   const [notice, setNotice] = useState('')
-  const [email, setEmail] = useState('')
-  const [authBusy, setAuthBusy] = useState(false)
-  const [authMsg, setAuthMsg] = useState('')
-  const [password, setPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [passwordMsg, setPasswordMsg] = useState('')
-
-  async function handleSignIn() {
-    const target = email.trim()
-    if (!target) return
-    setAuthBusy(true)
-    const error = await onSignIn(target)
-    setAuthBusy(false)
-    setAuthMsg(error ? `送信に失敗しました（${error}）` : `${target} にログイン用のリンクを送りました。メールを確認してください。`)
-  }
-
-  async function handlePasswordSignIn() {
-    const target = email.trim()
-    if (!target || !password) return
-    setAuthBusy(true)
-    const error = await onPasswordSignIn(target, password)
-    setAuthBusy(false)
-    if (error) setAuthMsg(`ログインできませんでした（${error}）`)
-    else setPassword('')
-  }
-
-  async function handleSetPassword() {
-    if (newPassword.length < 6) return
-    setAuthBusy(true)
-    const error = await onSetPassword(newPassword)
-    setAuthBusy(false)
-    if (error) {
-      setPasswordMsg(`設定できませんでした（${error}）`)
-      return
-    }
-    setNewPassword('')
-    setPasswordMsg('パスワードを設定しました。ホーム画面のアプリでは、このパスワードでログインできます。')
-  }
 
   /** Googleフォームを別タブで開く。URL未設定のうちは案内だけ出す */
   function openContact() {
@@ -141,67 +107,14 @@ export default function MorePage({
 
         {hasSupabase && (
           <div className="card menu-card">
-            <div className="menu-section-title">アカウント</div>
-            {session ? (
-              <div className="menu-account-body">
-                <p className="summary">{session.user.email} でログイン中</p>
-                {syncPending && (
-                  <>
-                    <p className="summary remaining-negative">この端末とクラウドの内容が違うため、同期を保留しています</p>
-                    <button className="btn-sub" onClick={onOpenSyncConflict}>どちらを残すか選ぶ</button>
-                  </>
-                )}
-                <div className="form-row">
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="パスワード（6文字以上）"
-                    value={newPassword}
-                    onChange={e => setNewPassword(e.target.value)}
-                  />
-                </div>
-                <div style={{ marginBottom: '0.6rem' }}>
-                  <button className="btn-sub" onClick={handleSetPassword} disabled={authBusy || newPassword.length < 6}>
-                    パスワードを設定
-                  </button>
-                </div>
-                {passwordMsg && <p className="summary">{passwordMsg}</p>}
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: '0.75rem', marginTop: '0.25rem' }}>
-                  <button className="btn-sub" onClick={onSignOut}>ログアウト</button>
-                </div>
-              </div>
-            ) : (
-              <div className="menu-account-body">
-                <p className="summary">ログインすると他の端末とデータを同期できます</p>
-                <div className="form-row">
-                  <input
-                    type="email"
-                    placeholder="メールアドレス"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                  />
-                </div>
-                <div className="form-row">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="パスワード"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                  />
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
-                  <button className="btn-sub" onClick={handlePasswordSignIn} disabled={authBusy || !email.trim() || !password}>
-                    パスワードでログイン
-                  </button>
-                  <button className="btn-sub" onClick={handleSignIn} disabled={authBusy || !email.trim()}>
-                    ログインリンクを送る
-                  </button>
-                </div>
-                <p className="summary">パスワードが未設定なら、リンクでログインしてからここで設定できます</p>
-                {authMsg && <p className="summary">{authMsg}</p>}
-              </div>
-            )}
+            <button className="menu-row" onClick={() => setView('account')}>
+              <span className="menu-dot" style={{ background: '#d8d2f7' }} />
+              <span className="menu-label">アカウント</span>
+              <span className="menu-meta menu-meta-ellipsis">
+                {syncPending ? <span className="remaining-negative">同期を保留中</span> : session ? session.user.email : 'ログインしていません'}
+              </span>
+              <span className="menu-chevron">›</span>
+            </button>
           </div>
         )}
 
@@ -211,11 +124,14 @@ export default function MorePage({
             <span className="menu-label">お問い合わせ</span>
             <span className="menu-chevron">›</span>
           </button>
-          <button className="menu-row" onClick={() => setConfirmReset(true)}>
-            <span className="menu-dot" style={{ background: '#d8d2f7' }} />
-            <span className="menu-label">リセット</span>
-            <span className="menu-chevron">›</span>
-          </button>
+          {/* ログインのある版ではリセットは「アカウント」の中。ログインを切った版（iOS v1）ではここに残す */}
+          {!hasSupabase && (
+            <button className="menu-row" onClick={() => setConfirmReset(true)}>
+              <span className="menu-dot" style={{ background: '#d8d2f7' }} />
+              <span className="menu-label">リセット</span>
+              <span className="menu-chevron">›</span>
+            </button>
+          )}
         </div>
 
         {notice && (
@@ -327,6 +243,23 @@ export default function MorePage({
               +
             </button>
           </div>
+        </SubPage>
+      )}
+
+      {view === 'account' && (
+        <SubPage title="アカウント" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
+          <AccountPage
+            session={session}
+            onSignIn={onSignIn}
+            onPasswordSignIn={onPasswordSignIn}
+            onChangeEmail={onChangeEmail}
+            onSetPassword={onSetPassword}
+            onSignOut={onSignOut}
+            onDeleteAccount={onDeleteAccount}
+            onReset={onReset}
+            syncPending={syncPending}
+            onOpenSyncConflict={onOpenSyncConflict}
+          />
         </SubPage>
       )}
 

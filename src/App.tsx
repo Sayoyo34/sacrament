@@ -201,11 +201,29 @@ export default function App() {
     if (message === 'Invalid login credentials') return 'メールアドレスかパスワードが違います'
     if (/should be at least/i.test(message)) return 'パスワードが短すぎます'
     if (/should be different/i.test(message)) return '今と同じパスワードです'
+    if (/already been registered/i.test(message)) return 'このメールアドレスはすでに使われています'
+    if (/invalid format|unable to validate email/i.test(message)) return 'メールアドレスの形が正しくありません'
     return message
+  }
+
+  // 確認メールのリンクを開くと切り替わる（Supabase の「Secure email change」がオンなら、今のアドレスにも確認が届く）
+  async function updateEmail(email: string): Promise<string | null> {
+    const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: window.location.origin })
+    return error ? authErrorText(error.message) : null
   }
 
   function signOut() {
     supabase.auth.signOut()
+  }
+
+  // 本人のアカウントを消す関数をデータベース側に置いている（supabase/migrations/0003_delete_own_account.sql）。
+  // app_state は auth.users から cascade で消える。この端末のデータには触らない
+  async function deleteAccount(): Promise<string | null> {
+    const { error } = await supabase.rpc('delete_own_account')
+    if (error) return error.message
+    // ユーザーはもう無いので、サーバーへは問い合わせずこの端末のログイン状態だけ消す
+    await supabase.auth.signOut({ scope: 'local' })
+    return null
   }
 
   // ── 家計簿 ─────────────────────────────
@@ -848,8 +866,10 @@ export default function App() {
             session={session}
             onSignIn={signInWithEmail}
             onPasswordSignIn={signInWithPassword}
+            onChangeEmail={updateEmail}
             onSetPassword={updatePassword}
             onSignOut={signOut}
+            onDeleteAccount={deleteAccount}
             syncPending={!!conflict}
             onOpenSyncConflict={() => setConflictOpen(true)}
           />
