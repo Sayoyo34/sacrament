@@ -530,7 +530,8 @@
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  background: var(--code-bg);
+  /* 押して選ぶ行なので、背景に溶け込まないよう白地にする。枠は選んだときだけ */
+  background: var(--bg);
   border: 1.5px solid transparent;
   border-radius: 10px;
   padding: 0.55rem 0.7rem;
@@ -539,7 +540,7 @@
   font-weight: 400;
 }
 
-.sort-row.on { background: var(--bg); }
+.sort-row.on { background: var(--accent-bg); }
 
 .sort-check {
   width: 20px;
@@ -883,10 +884,12 @@
   width: 34px;
   height: 30px;
   padding: 0;
+  /* 背景に溶け込まないよう、白地にテーマ色の文字でボタンだと分かるようにする（枠や影は主張が強すぎる） */
   border: none;
   border-radius: 8px;
-  background: var(--code-bg);
-  color: var(--text-h);
+  background: var(--bg);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .reorder-open:active { transform: none; }
