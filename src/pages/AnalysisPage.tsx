@@ -12,7 +12,7 @@ import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, typ
 import { TagFilter } from '../components/Pickers'
 import { PALETTE, readableColor } from '../palette'
 import { themeOf } from '../theme'
-import { DEFAULT_PERIOD, inPeriod, periodOfMonth, periodOfYear, resolvePeriod, trendAxis, type Period } from '../period'
+import { DEFAULT_PERIOD, inPeriod, resolvePeriod, trendAxis, type Period } from '../period'
 import { eventsIn, oshiContext, oshiTotals } from '../oshi'
 import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, thisMonth, todayStr, yearOf, yen } from '../utils'
 
@@ -126,11 +126,6 @@ export default function AnalysisPage({
   const isFuture = (k: string) => !axis.byYear && k > thisMonth()
   const rowLabel = (k: string) => (axis.byYear ? `${k}年` : r.unit === 'year' ? `${Number(k.split('-')[1])}月` : monthLabel(k))
   const trendTitle = r.unit === 'month' ? '12か月の推移' : r.unit === 'year' ? `${year}年の月別` : axis.byYear ? '年別の推移' : '月別の推移'
-
-  /** 推移の列や表の行を選んだら、その期間に絞り込む */
-  function selectPeriod(k: string) {
-    setPeriod(axis.byYear ? periodOfYear(k) : periodOfMonth(k))
-  }
 
   // ── 推し・イベント分析の入口に出す要約（タグの絞り込みとは関係なく数える） ──
   const oshiCtx = oshiContext(tags, oshiEvents)
@@ -350,7 +345,7 @@ export default function AnalysisPage({
               <h3>{trendTitle}</h3>
             </div>
             <div className="card">
-              <FlowBars data={trend} highlight={r.unit === 'month' ? month : undefined} onSelect={selectPeriod} />
+              <FlowBars data={trend} highlight={r.unit === 'month' ? month : undefined} />
             </div>
             <div className="section-header">
               <h3>{axis.byYear ? '年' : '月'}別収支</h3>
@@ -374,7 +369,7 @@ export default function AnalysisPage({
                     const empty = t.income === 0 && t.expense === 0
                     const b = t.income - t.expense
                     return (
-                      <tr key={t.key} className={r.unit === 'month' && t.key === month ? 'selected' : ''} onClick={() => selectPeriod(t.key)}>
+                      <tr key={t.key} className={r.unit === 'month' && t.key === month ? 'selected' : ''}>
                         <td>{rowLabel(t.key)}</td>
                         {empty ? (
                           <><td>—</td><td>—</td><td>{isFuture(t.key) ? '' : '—'}</td></>
