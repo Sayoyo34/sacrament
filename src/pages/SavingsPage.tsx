@@ -22,7 +22,7 @@ import TopTabs from '../components/TopTabs'
 import HabitCalendar from '../components/HabitCalendar'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
-import { bestStreak, byNewest, currentStreak, fullDateLabel, monthLabel, monthOf, recentAchieved, recentDays, shiftMonth, thisMonth, todayStr, yen } from '../utils'
+import { bestStreak, byDueDate, byNewest, currentStreak, shortDueLabel, fullDateLabel, monthLabel, monthOf, recentAchieved, recentDays, shiftMonth, thisMonth, todayStr, yen } from '../utils'
 import { firstError, notNegative, positive, required } from '../validation'
 
 type Tab = 'tasks' | 'goals'
@@ -37,6 +37,7 @@ interface TaskDraft {
   icon: string   // '' = 既定のアイコン
   color: string  // '' = テーマ色
   goalId: string
+  dueDate: string  // 完了予定日。'' = 未定（一度きりのタスクだけ）
 }
 
 /** タスクを介さずに貯金を足すときの入力内容（給料天引きなど） */
@@ -193,6 +194,9 @@ export default function SavingsPage({
   const dailies = sorted.filter(t => t.repeat === 'daily')
   // 一度きりのタスクは、達成した日のうちは一覧に残して間違いを取り消しやすくし、日付が変わったら「達成済み」にしまう
   const onces = sorted.filter(t => t.repeat === 'once' && !isArchived(t))
+  // 予定日のあるものは日付が近い順に並べ、予定日が未定のものはその下に自分で決めた順で並べる
+  const datedOnces = onces.filter(t => t.dueDate).sort(byDueDate)
+  const undatedOnces = onces.filter(t => !t.dueDate)
   // 達成が新しい順。同じ日に達成したものは、あとから作ったタスクを上にする
   const archived = byNewest(tasks.filter(isArchived), doneDate)
 
@@ -230,7 +234,7 @@ export default function SavingsPage({
 
   function openNew() {
     setTaskError('')
-    setDraft({ id: null, name: '', bonusAmount: 0, repeat: 'once', useTimer: false, timerMinutes: 25, icon: '', color: '', goalId: '' })
+    setDraft({ id: null, name: '', bonusAmount: 0, repeat: 'once', useTimer: false, timerMinutes: 25, icon: '', color: '', goalId: '', dueDate: '' })
   }
 
   function openTask(t: Task) {
@@ -240,6 +244,7 @@ export default function SavingsPage({
     setDraft({
       id: t.id, name: t.name, bonusAmount: t.bonusAmount, repeat: t.repeat,
       useTimer: t.timerMinutes > 0, timerMinutes: t.timerMinutes || 25, icon: t.icon, color: t.color, goalId: t.goalId,
+      dueDate: t.dueDate ?? '',
     })
   }
 
@@ -280,6 +285,28 @@ export default function SavingsPage({
     return true
   }
 
+  /** 予定日の小さな札。過ぎていてまだ済んでいなければ目立たせる */
+  function dueChip(date: string, done: boolean) {
+    const overdue = !done && date < today
+    return (
+      <span className={`row-chip${overdue ? ' overdue' : ''}`} title={overdue ? '予定日を過ぎています' : undefined}>
+        {shortDueLabel(date)}
+      </span>
+    )
+  }
+
+  /** 予定日の入力欄。決めた日を消して「未定」に戻すボタン付き */
+  function dueInput(value: string, onChange: (v: string) => void, label: string) {
+    return (
+      <span className="due-input">
+        <input type="date" aria-label={label} value={value} onChange={e => onChange(e.target.value)} />
+        {value && (
+          <button type="button" className="btn-sub due-clear" aria-label="未定にする" title="未定にする" onClick={() => onChange('')}>×</button>
+        )}
+      </span>
+    )
+  }
+
   function startTimer(t: Task) {
     setPaused(false)
     setTimer({ taskId: t.id, totalSeconds: t.timerMinutes * 60, remaining: t.timerMinutes * 60 })
@@ -302,6 +329,7 @@ export default function SavingsPage({
           <span className={`row-title${done && !daily ? ' struck' : ''}`}>{t.name}</span>
           {TIMER_ENABLED && t.timerMinutes > 0 && <span className="row-chip">⏱{t.timerMinutes}分</span>}
           {t.bonusAmount > 0 && <span className="row-bonus">+{t.bonusAmount.toLocaleString()}円</span>}
+          {t.repeat === 'once' && t.dueDate && !isArchived(t) && dueChip(t.dueDate, done)}
           {isArchived(t) && (
             <span className="row-chip">{Number(doneDate(t).slice(5, 7))}/{Number(doneDate(t).slice(8, 10))} 完了</span>
           )}
@@ -368,6 +396,9 @@ export default function SavingsPage({
 
   /** 「行き先なし」は並び替えも削除もできないので、実在する目標だけ扱う */
   const realGoals = goalRows.filter(g => g.id)
+  // 一覧では予定日のあるものを日付が近い順に、未定のものをその下に自分で決めた順で出す
+  const datedGoals = realGoals.filter(g => g.dueDate).sort(byDueDate)
+  const undatedGoals = realGoals.filter(g => !g.dueDate)
 
   // ── 貯める・記録の後始末 ────────────────
   /** 行き先を決めずに貯めた分。目標ではなく「仕分け待ち」として扱う */
@@ -443,7 +474,10 @@ export default function SavingsPage({
           {g.icon}
         </span>
         <span className="row-main wish-grid">
-          <span className="row-title wish-name">{g.name}</span>
+          <span className="wish-name-cell">
+            <span className="row-title wish-name">{g.name}</span>
+            {g.dueDate && dueChip(g.dueDate, false)}
+          </span>
           <span className="wish-amount">
             {g.targetAmount > 0
               ? `${g.kept.toLocaleString()} / ${g.targetAmount.toLocaleString()} 円`
@@ -457,6 +491,22 @@ export default function SavingsPage({
           </span>
         </span>
       </>
+    )
+  }
+
+  function renderGoal(g: GoalRow) {
+    return (
+      <li key={g.id}>
+        <button
+          className="row-card"
+          onClick={() => {
+            setGoalError('')
+            setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds, dueDate: g.dueDate })
+          }}
+        >
+          {goalBody(g)}
+        </button>
+      </li>
     )
   }
 
@@ -684,12 +734,23 @@ export default function SavingsPage({
       <div className="page-scroll" {...swipe}>
         {tab === 'tasks' ? (
           <>
-            {renderSection('daily', dailies, '繰り返しタスク', '続けたいことを登録できます')}
-            {renderSection('once', onces, 'タスク', archived.length > 0 ? 'タスクはすべて完了しました' : '一度きりのタスクがありません')}
+            {renderSection('daily', dailies, '繰り返し', '続けたいことを登録できます')}
+            {/* 日付を決めたものがなければ「日付指定」欄は出さない（一度きりのタスクが1件もないときだけ、空の案内を出す） */}
+            {(datedOnces.length > 0 || onces.length === 0) && (
+              <div className="section-header">
+                <h3>日付指定 ({datedOnces.length})</h3>
+              </div>
+            )}
+            {onces.length === 0 ? (
+              <p className="empty-hint">{archived.length > 0 ? 'タスクはすべて完了しました' : '一度きりのタスクがありません'}</p>
+            ) : datedOnces.length > 0 && (
+              <ul className="item-list">{datedOnces.map(renderTask)}</ul>
+            )}
+            {undatedOnces.length > 0 && renderSection('once', undatedOnces, '日付未定', '')}
 
             {archived.length > 0 && reordering === null && (
               <>
-                <div className="section-header">
+                <div className="section-header sub">
                   <h3>完了済み{recentTasks.label ? ` ${recentTasks.label}${recentTasks.items.length}件` : ''}</h3>
                   <button
                     className="reorder-open"
@@ -774,14 +835,31 @@ export default function SavingsPage({
               </button>
             )}
 
-            <div className="section-header">
-              <h3>ウィッシュ ({goalSession.editing ? goalSession.draft.length : realGoals.length})</h3>
-              {!goalSession.editing && realGoals.length > 1 && (
-                <div className="header-actions">
-                  <ReorderButton onClick={() => goalSession.start(realGoals)} />
-                </div>
-              )}
-            </div>
+            {/* 日付を決めたものがなければ「日付指定」欄は出さない（ウィッシュが1件もないときだけ、空の案内を出す） */}
+            {(datedGoals.length > 0 || realGoals.length === 0) && (
+              <div className="section-header">
+                <h3>日付指定 ({datedGoals.length})</h3>
+              </div>
+            )}
+
+            {realGoals.length === 0 ? (
+              <p className="empty-hint">
+                欲しいもの・やりたいことをメモできます<br />下の＋から追加できます
+              </p>
+            ) : datedGoals.length > 0 && (
+              <ul className="item-list">{datedGoals.map(renderGoal)}</ul>
+            )}
+
+            {undatedGoals.length > 0 && (
+              <div className="section-header">
+                <h3>日付未定 ({goalSession.editing ? goalSession.draft.length : undatedGoals.length})</h3>
+                {!goalSession.editing && undatedGoals.length > 1 && (
+                  <div className="header-actions">
+                    <ReorderButton onClick={() => goalSession.start(undatedGoals)} />
+                  </div>
+                )}
+              </div>
+            )}
 
             {goalSession.editing && (
               <EditToolbar
@@ -802,32 +880,13 @@ export default function SavingsPage({
                 onToggle={goalSession.toggle}
                 onReorder={goalSession.reorder}
               />
-            ) : realGoals.length === 0 ? (
-              <p className="empty-hint">
-                欲しいもの・やりたいことをメモできます<br />下の＋から追加できます
-              </p>
-            ) : (
-              <ul className="item-list">
-                {realGoals.map(g => (
-                  <li key={g.id}>
-                    <button
-                      className="row-card"
-                      onClick={() => {
-                        setGoalError('')
-
-                        setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds })
-                      }}
-                    >
-                      {goalBody(g)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            ) : undatedGoals.length > 0 && (
+              <ul className="item-list">{undatedGoals.map(renderGoal)}</ul>
             )}
 
             {fulfilledWishes.length > 0 && !goalSession.editing && (
               <>
-                <div className="section-header">
+                <div className="section-header sub">
                   <h3>達成済み{recentWishes.label ? ` ${recentWishes.label}${recentWishes.items.length}件` : ''}</h3>
                   <button
                     className="reorder-open"
@@ -871,7 +930,7 @@ export default function SavingsPage({
                   title="ウィッシュを追加"
                   onClick={() => {
                     setGoalError('')
-                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [] })
+                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [], dueDate: '' })
                   }}
                 >
                   ＋
@@ -935,6 +994,16 @@ export default function SavingsPage({
               </span>
             )}
           </DetailRow>
+
+          {draft.repeat === 'once' && (
+            <DetailRow
+              icon={<PiCalendarBlank />}
+              label="完了予定日"
+              value={<ReadValue muted={!draft.dueDate}>{draft.dueDate ? fullDateLabel(draft.dueDate) : '未定'}</ReadValue>}
+            >
+              {dueInput(draft.dueDate, v => setDraft({ ...draft, dueDate: v }), '完了予定日')}
+            </DetailRow>
+          )}
 
           <DetailRow icon={<PiCoins />} label="つもり貯金額" value={<ReadValue>{yen(draft.bonusAmount)}</ReadValue>}>
             <input
@@ -1094,6 +1163,14 @@ export default function SavingsPage({
                 <span className="detail-value">{yen(goalRemaining)}</span>
               </DetailRow>
             )}
+
+            <DetailRow
+              icon={<PiCalendarBlank />}
+              label="達成予定日"
+              value={<ReadValue muted={!goalDraft.dueDate}>{goalDraft.dueDate ? fullDateLabel(goalDraft.dueDate) : '未定'}</ReadValue>}
+            >
+              {dueInput(goalDraft.dueDate, v => setGoalDraft({ ...goalDraft, dueDate: v }), '達成予定日')}
+            </DetailRow>
           </div>
 
           {wishTagBlock(goalDraft.tagIds, ids => setGoalDraft({ ...goalDraft, tagIds: ids }))}
@@ -1269,7 +1346,7 @@ export default function SavingsPage({
             onClose={() => setFulfilledId(null)}
             onSave={() => {
               // 叶えたウィッシュで直せるのはタグだけ。ほかはそのまま渡す
-              onSaveGoal({ id: w.id, name: w.name, icon: w.icon, color: w.color, targetAmount: w.targetAmount, tagIds: fulfilledTags })
+              onSaveGoal({ id: w.id, name: w.name, icon: w.icon, color: w.color, targetAmount: w.targetAmount, tagIds: fulfilledTags, dueDate: w.dueDate })
               return true
             }}
           >
@@ -1379,7 +1456,7 @@ export default function SavingsPage({
                       onClick={() => {
                         setSorting(false)
                         setGoalError('')
-                        setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [] })
+                        setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [], dueDate: '' })
                       }}
                     >
                       ウィッシュを登録

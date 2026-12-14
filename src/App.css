@@ -726,6 +726,43 @@
   white-space: nowrap;
 }
 
+/* 予定日を過ぎた札 */
+.row-chip.overdue {
+  color: #e53e3e;
+  background: #e53e3e1a;
+}
+
+/* 「完了済み」「達成済み」の見出し。今ある一覧より控えめに、灰色にする */
+.section-header.sub h3 {
+  color: var(--text);
+}
+
+/* 予定日の入力欄と「未定にする」ボタン */
+.due-input {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.due-input input { flex: 1; min-width: 0; }
+.due-clear {
+  flex-shrink: 0;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* ウィッシュ一覧の名前の欄。名前が長ければ省略して、予定日の札は残す */
+.wish-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.wish-name-cell .wish-name { min-width: 0; }
+
 /* タスクは一度に見える件数がそのまま使い勝手なので、他の一覧より詰める */
 .row-card.task-row {
   gap: 0.55rem;

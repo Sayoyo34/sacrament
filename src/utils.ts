@@ -42,6 +42,18 @@ export function fullDateLabel(date: string) {
   return `${y}年${Number(m)}月${Number(d)}日`
 }
 
+/** 予定日の短い表示。今年なら「M/D」、ほかの年なら「YYYY/M/D」 */
+export function shortDueLabel(date: string) {
+  const [y, m, d] = date.split('-')
+  const md = `${Number(m)}/${Number(d)}`
+  return y === todayStr().slice(0, 4) ? md : `${y}/${md}`
+}
+
+/** 予定日が近い順に並べる比較。同じ日は元の並び（sort は安定なので、先に並び順でそろえておく） */
+export function byDueDate(a: { dueDate?: string }, b: { dueDate?: string }) {
+  return (a.dueDate ?? '').localeCompare(b.dueDate ?? '')
+}
+
 /** YYYY-MM-DD または YYYY-MM → YYYY */
 export function yearOf(date: string) {
   return date.slice(0, 4)

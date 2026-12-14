@@ -101,6 +101,8 @@ export interface Task {
   order: number;
   /** 登録した日（YYYY-MM-DD）。全期間の達成率の分母に使う。これより前に作ったタスクには無い */
   createdAt?: string;
+  /** 完了予定日（YYYY-MM-DD）。一度きりのタスクだけ。決めたときだけ持つ */
+  dueDate?: string;
 }
 
 /** 貯金目標に実績を足した表示用の行。'' は行き先を決めていない分 */
@@ -111,6 +113,8 @@ export interface GoalRow {
   color: string;
   targetAmount: number;
   tagIds: string[];
+  /** 達成予定日（YYYY-MM-DD）。'' = 未定 */
+  dueDate: string;
   earned: number;
   withdrawn: number;
   kept: number;
@@ -124,6 +128,8 @@ export interface GoalDraft {
   color: string;
   targetAmount: number;
   tagIds: string[];
+  /** 達成予定日（YYYY-MM-DD）。'' = 未定 */
+  dueDate: string;
 }
 
 /** つもり貯金の行き先。緊急用・一人暮らし初期費用など */
@@ -136,6 +142,8 @@ export interface Goal {
   order: number;
   /** タグ（#推しの名前 など）。付けたときだけ持つ。叶えたときの家計簿の記録にも同じタグを付ける */
   tagIds?: string[];
+  /** 達成予定日（YYYY-MM-DD）。決めたときだけ持つ */
+  dueDate?: string;
   /** 叶えた日（YYYY-MM-DD）。入っていれば「達成済み」で、一覧や計算には出さず履歴にだけ出す */
   fulfilledAt?: string;
   /** 達成時に家計簿に記録した支出額（記録時点の値） */
@@ -154,6 +162,8 @@ export interface FulfilledWish {
   color: string;
   targetAmount: number;
   tagIds: string[];
+  /** 達成予定日（YYYY-MM-DD）。'' = 決めていなかった */
+  dueDate: string;
   fulfilledAt: string;
   /** 家計簿の記録が残っていればその今の額、消されていれば達成時の額 */
   spentAmount: number;
