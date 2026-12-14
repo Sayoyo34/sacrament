@@ -4,6 +4,7 @@ import type { Genre, GoalRow, PlanItem, Wallet } from '../types'
 import DetailModal, { DetailRow } from '../components/DetailModal'
 import CalcSummary, { type CalcSegment, type CalcSimItem } from '../components/CalcSummary'
 import WithdrawSheet from '../components/WithdrawSheet'
+import DueChip from '../components/DueChip'
 import { GenreDot } from '../components/Pickers'
 import { readableColor } from '../palette'
 import { themeOf } from '../theme'
@@ -92,7 +93,10 @@ export default function PlansPage({
             {g.icon}
           </span>
           <span className="row-main">
-            <span className="row-title">{g.name}</span>
+            <span className="wish-name-cell">
+              <span className="row-title wish-name">{g.name}</span>
+              {g.dueDate && <DueChip date={g.dueDate} />}
+            </span>
             {g.targetAmount > 0 && <Progress ratio={g.kept / g.targetAmount} color={g.color} />}
           </span>
           <span className="row-right">
@@ -197,7 +201,10 @@ export default function PlansPage({
                       {on ? <PiCheck /> : ''}
                     </span>
                     <span className="sort-main">
-                      <span className="sort-name">{g.icon} {g.name}</span>
+                      <span className="wish-name-cell">
+                        <span className="sort-name">{g.icon} {g.name}</span>
+                        {g.dueDate && <DueChip date={g.dueDate} />}
+                      </span>
                       <span className="sort-date">
                         {yen(g.targetAmount)}{g.kept > 0 && ` − 貯めた分 ${yen(Math.min(g.kept, g.targetAmount))}`}
                       </span>
