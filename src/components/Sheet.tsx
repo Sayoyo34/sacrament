@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
+import { createPortal } from 'react-dom'
 
 interface Props {
   /** アニメーションが終わってから呼ばれる */
@@ -21,13 +22,26 @@ function shouldSkipDrag(target: EventTarget | null, excludeSelector?: string) {
   return !!excludeSelector && !!target.closest(excludeSelector)
 }
 
+/** 触れた場所からシートまでの間に、上へスクロールしてある領域があるか（詳細シートの本文など、シートの中の別のスクロール） */
+function isScrolledFromTop(target: EventTarget | null, sheet: Element) {
+  let el = target instanceof Element ? target : null
+  while (el) {
+    if (el.scrollTop > 0) return true
+    if (el === sheet) return false
+    el = el.parentElement
+  }
+  return false
+}
+
 /** 下から出てくるシート共通の土台。開閉アニメーションと下スワイプ／フリックでの閉じ操作を持つ */
 export default function Sheet({
   onClose, sheetClassName, overlayClassName, showHandle = true, dragExcludeSelector, children,
 }: Props) {
   const [shown, setShown] = useState(false)
   const [dragY, setDragY] = useState<number | null>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
+  const pulling = useRef(false)   // 下へ引いてシートを動かしている途中か
   const startY = useRef(0)
   const startTime = useRef(0)
   const closed = useRef(false)
@@ -65,9 +79,11 @@ export default function Sheet({
 
   function onTouchStart(e: ReactTouchEvent) {
     if (shouldSkipDrag(e.target, dragExcludeSelector)) return
-    // シートの中をスクロールしている途中なら、下へ引く操作はスクロールに任せて閉じない
-    if (e.currentTarget.scrollTop > 0) return
+    // シートや中の本文をスクロールしている途中なら、下へ引く操作はスクロールに任せて閉じない。
+    // 一番上まで戻した状態でさらに下へ引いたときだけ閉じる
+    if (isScrolledFromTop(e.target, e.currentTarget)) return
     dragging.current = true
+    pulling.current = false
     startY.current = e.touches[0].clientY
     startTime.current = e.timeStamp
   }
@@ -75,12 +91,25 @@ export default function Sheet({
   function onTouchMove(e: ReactTouchEvent) {
     if (!dragging.current) return
     const dy = e.touches[0].clientY - startY.current
-    if (dy > 0) setDragY(dy)
+    // 先に上へ動かしたら中身のスクロールなので、同じ指のまま下へ戻しても閉じない
+    if (!pulling.current && dy < -4) { dragging.current = false; setDragY(null); return }
+    if (dy > 0) { pulling.current = true; setDragY(dy) }
   }
+
+  // シートを引いている間は中身のスクロール（iPhoneの引っぱりの揺れ）を止める。
+  // React のタッチ操作は preventDefault できないので、ここだけ直接つなぐ
+  useEffect(() => {
+    const el = sheetRef.current
+    if (!el) return
+    const onMove = (e: TouchEvent) => { if (dragging.current && pulling.current && e.cancelable) e.preventDefault() }
+    el.addEventListener('touchmove', onMove, { passive: false })
+    return () => el.removeEventListener('touchmove', onMove)
+  }, [])
 
   function onTouchEnd(e: ReactTouchEvent) {
     if (!dragging.current) return
     dragging.current = false
+    pulling.current = false
     const dy = dragY ?? 0
     const elapsed = e.timeStamp - startTime.current
     const velocity = elapsed > 0 ? dy / elapsed : 0
@@ -92,12 +121,19 @@ export default function Sheet({
     ? { transform: `translateY(${dragY}px)`, transition: 'none' }
     : undefined
 
-  return (
+  // 画面の一番外側（body 直下）に出す。下位ページの中に置くと、iPhone ではシートと暗い背景が下位ページの枠や
+  // スクロールに巻き込まれ、上端やナビが暗くならなかったり、シートの中をなぞると後ろの画面がスクロールしたりする
+  return createPortal(
     <div
       className={`modal-overlay${overlayClassName ? ` ${overlayClassName}` : ''}${shown ? ' shown' : ''}`}
       onClick={requestClose}
+      // ポータルでも React のイベントは元の親へ伝わるので、後ろの画面の横スワイプ（戻る・タブ切り替え）に渡さない
+      onTouchStart={e => e.stopPropagation()}
+      onTouchMove={e => e.stopPropagation()}
+      onTouchEnd={e => e.stopPropagation()}
     >
       <div
+        ref={sheetRef}
         className={`${sheetClassName}${shown ? ' shown' : ''}`}
         style={style}
         onClick={e => e.stopPropagation()}
@@ -109,6 +145,7 @@ export default function Sheet({
         {showHandle && <div className="modal-handle" />}
         {typeof children === 'function' ? children(requestClose) : children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

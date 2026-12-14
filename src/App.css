@@ -1055,6 +1055,8 @@
 .detail-body {
   flex: 1;
   overflow-y: auto;
+  /* 端までスクロールしても後ろの画面へスクロールを渡さない */
+  overscroll-behavior: contain;
   padding: 1rem 1rem 2.5rem;
 }
 

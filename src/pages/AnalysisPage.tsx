@@ -624,7 +624,7 @@ export default function AnalysisPage({
       )}
 
       {oshiTag && (
-        <SubPage title={`${oshiTag.icon ? `${oshiTag.icon} ` : ''}#${oshiTag.name}`} accent={theme.accent} soft={theme.soft} onClose={() => setOshiTagId(null)}>
+        <SubPage title={`${oshiTag.icon ? `${oshiTag.icon} ` : ''}${oshiTag.name}`} accent={theme.accent} soft={theme.soft} onClose={() => setOshiTagId(null)}>
           <OshiDetail
             tag={oshiTag}
             entries={entries}
