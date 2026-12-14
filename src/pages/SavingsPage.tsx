@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
-  PiCalendarBlank, PiCaretLeft, PiCaretRight, PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTarget, PiTimer,
+  PiCalendarBlank, PiCaretLeft, PiCaretRight, PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTag, PiTarget, PiTimer,
 } from 'react-icons/pi'
-import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Task, TaskRepeat, Wallet } from '../types'
+import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Tag, Task, TaskRepeat, Wallet } from '../types'
+import { TagList, TagPicker } from '../components/Pickers'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
 import Sheet from '../components/Sheet'
@@ -63,6 +64,9 @@ interface Props {
   /** 取り消せなかったときは理由を返す。date を渡すとその日の分（デイリー）を取り消す */
   onUncompleteTask: (id: string, date?: string) => string | null
   onSaveGoal: (draft: GoalDraft) => void
+  tags: Tag[]
+  /** ウィッシュのタグをその場で作る。作ったタグの id を返す */
+  onSaveTag: (draft: LabelDraft) => string
   onRemoveGoals: (ids: string[]) => void
   onApplyGoalEdit: (orderedIds: string[], removedIds: string[]) => void
   onAddSavings: (draft: SavingsDraft) => void
@@ -84,7 +88,7 @@ interface Props {
 export default function SavingsPage({
   tasks, savingsEvents, genres, goalRows, savingsEarned, savingsWithdrawn, totalBalance, wallets,
   onSaveTask, onRemoveTask, onApplyTaskEdit,
-  onCompleteTask, onUncompleteTask, onSaveGoal, onRemoveGoals, onApplyGoalEdit,
+  onCompleteTask, onUncompleteTask, onSaveGoal, tags, onSaveTag, onRemoveGoals, onApplyGoalEdit,
   onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings, onFulfillWish,
   fulfilledWishes, onOpenLedgerEntry, focusTaskId, onFocusHandled, onFocusedTaskClosed,
 }: Props) {
@@ -111,6 +115,7 @@ export default function SavingsPage({
   const [showFulfilled, setShowFulfilled] = useState(false)           // 達成済みウィッシュ欄
   const [allHistory, setAllHistory] = useState<Tab | null>(null)      // すべての履歴の画面
   const [fulfilledId, setFulfilledId] = useState<string | null>(null)  // 達成済みウィッシュの詳細
+  const [fulfilledTags, setFulfilledTags] = useState<string[]>([])     // 達成済みウィッシュのタグ（編集中）
   const [confirmSave, setConfirmSave] = useState(false)
   const [notice, setNotice] = useState('')   // 達成を取り消せなかった理由など
   const session = useEditSession<Task>()
@@ -497,6 +502,25 @@ export default function SavingsPage({
     )
   }
 
+  /** ウィッシュのタグ欄。叶えたときの家計簿の記録にも同じタグが付く */
+  function wishTagBlock(value: string[], onChange: (ids: string[]) => void, note?: string) {
+    return (
+      <DetailBlock
+        icon={<PiTag />}
+        label="タグ"
+        value={value.length > 0 ? <TagList tags={tags} ids={value} /> : <span className="summary">なし</span>}
+      >
+        <TagPicker
+          tags={tags} value={value} onChange={onChange} accent={theme.accent}
+          onCreate={t => onSaveTag({ id: null, name: t.name, color: t.color, icon: '' })}
+        />
+        <p className="summary" style={{ marginTop: '0.4rem' }}>
+          {note ?? '推しのタグを付けると、分析の「推し・イベント分析」にこのウィッシュが出ます。叶えたときの家計簿の記録にも同じタグが付きます'}
+        </p>
+      </DetailBlock>
+    )
+  }
+
   function goalHistoryBlock(goalId: string, history: SavingsEvent[]) {
     if (history.length === 0) return null
     return (
@@ -575,7 +599,7 @@ export default function SavingsPage({
     id: w.id, date: w.fulfilledAt, icon: w.icon, iconBg: `${w.color}33`,
     title: w.name, amount: -w.spentAmount,
     sub: w.usedSavings > 0 ? `貯金 ${yen(w.usedSavings)} を使用` : '',
-    onClick: () => setFulfilledId(w.id),
+    onClick: () => { setFulfilledId(w.id); setFulfilledTags(w.tagIds) },
   }))
 
   function renderSection(repeat: TaskRepeat, group: Task[], title: string, emptyHint: string) {
@@ -793,7 +817,7 @@ export default function SavingsPage({
                       onClick={() => {
                         setGoalError('')
 
-                        setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount })
+                        setGoalDraft({ id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds })
                       }}
                     >
                       {goalBody(g)}
@@ -822,7 +846,7 @@ export default function SavingsPage({
                       <ul className="item-list">
                         {recentWishes.items.map(w => (
                           <li key={w.id}>
-                            <button className="row-card" onClick={() => setFulfilledId(w.id)}>
+                            <button className="row-card" onClick={() => { setFulfilledId(w.id); setFulfilledTags(w.tagIds) }}>
                               {fulfilledBody(w)}
                               <span className="row-chevron">›</span>
                             </button>
@@ -849,7 +873,7 @@ export default function SavingsPage({
                   title="ウィッシュを追加"
                   onClick={() => {
                     setGoalError('')
-                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0 })
+                    setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [] })
                   }}
                 >
                   ＋
@@ -1074,6 +1098,8 @@ export default function SavingsPage({
             )}
           </div>
 
+          {wishTagBlock(goalDraft.tagIds, ids => setGoalDraft({ ...goalDraft, tagIds: ids }))}
+
           {goalRow && goalHistoryBlock(goalRow.id, goalHistory)}
 
           {goalRow && (
@@ -1243,6 +1269,11 @@ export default function SavingsPage({
             accent={readableColor(w.color)}
             name={w.name}
             onClose={() => setFulfilledId(null)}
+            onSave={() => {
+              // 叶えたウィッシュで直せるのはタグだけ。ほかはそのまま渡す
+              onSaveGoal({ id: w.id, name: w.name, icon: w.icon, color: w.color, targetAmount: w.targetAmount, tagIds: fulfilledTags })
+              return true
+            }}
           >
             <div className="stat-card">
               <DetailRow icon={<PiFlagCheckered />} label="達成日" value={<ReadValue>{fullDateLabel(w.fulfilledAt)}</ReadValue>}>
@@ -1260,6 +1291,14 @@ export default function SavingsPage({
                 </DetailRow>
               )}
             </div>
+
+            {wishTagBlock(
+              fulfilledTags,
+              setFulfilledTags,
+              w.entryExists
+                ? '推しのタグを付けると、分析の「推し・イベント分析」にこのウィッシュが出ます。家計簿の記録のタグも一緒に付け直します'
+                : undefined,
+            )}
 
             {goalHistoryBlock(w.id, history)}
 
@@ -1340,7 +1379,7 @@ export default function SavingsPage({
                       onClick={() => {
                         setSorting(false)
                         setGoalError('')
-                        setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0 })
+                        setGoalDraft({ id: null, name: '', icon: '🐷', color: '#f472b6', targetAmount: 0, tagIds: [] })
                       }}
                     >
                       ウィッシュを登録

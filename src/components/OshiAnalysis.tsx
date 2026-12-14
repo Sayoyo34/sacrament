@@ -12,6 +12,64 @@ import {
 } from '../oshi'
 import { monthLabel, monthOf, yearOf, yen } from '../utils'
 
+/** 推し・イベント分析に出すウィッシュ（貯金中・叶えたもの） */
+export interface WishInfo {
+  id: string
+  name: string
+  icon: string
+  color: string
+  targetAmount: number
+  tagIds: string[]
+  /** いま貯まっている額（貯金中のときだけ使う） */
+  kept: number
+  /** 叶えた日。'' = 貯金中 */
+  fulfilledAt: string
+  /** 叶えたときに使った額 */
+  spent: number
+}
+
+/** ウィッシュの一覧。貯金中は貯まり具合、叶えたものは使った額を出す */
+function WishRows({ wishes }: { wishes: WishInfo[] }) {
+  return (
+    <ul className="item-list">
+      {wishes.map(w => {
+        const done = w.fulfilledAt !== ''
+        const pct = w.targetAmount > 0 ? Math.min(100, Math.round((w.kept / w.targetAmount) * 100)) : 0
+        return (
+          <li key={w.id}>
+            <div className="row-card" style={{ cursor: 'default' }}>
+              <span className="genre-dot" style={{ background: `${w.color}33`, width: 34, height: 34, fontSize: 17 }}>{w.icon}</span>
+              <span className="row-main">
+                <span className="row-title">{w.name}</span>
+                {done ? (
+                  <span className="row-sub"><span className="row-chip">叶えた</span>{w.fulfilledAt.split('-').join('/')}</span>
+                ) : w.targetAmount > 0 ? (
+                  <span className="bar"><span className="bar-fill" style={{ width: `${pct}%`, background: w.color }} /></span>
+                ) : (
+                  <span className="row-sub">金額は未定</span>
+                )}
+              </span>
+              <span className="row-right">
+                <span className="row-amount">{(done ? w.spent : w.kept).toLocaleString()}円</span>
+                <span className="row-note">{done ? '使った額' : w.targetAmount > 0 ? `/ ${w.targetAmount.toLocaleString()}円` : '貯金中'}</span>
+              </span>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** その推しのタグが付いたウィッシュ。貯金中はすべて、叶えたものは期間内に叶えた分だけ */
+function wishesOf(wishes: WishInfo[], tagId: string, r: ResolvedPeriod) {
+  const mine = wishes.filter(w => w.tagIds.includes(tagId))
+  return {
+    saving: mine.filter(w => w.fulfilledAt === ''),
+    fulfilled: mine.filter(w => w.fulfilledAt !== '' && inPeriod(w.fulfilledAt, r)).sort((a, b) => b.fulfilledAt.localeCompare(a.fulfilledAt)),
+  }
+}
+
 /** 記録の一覧に並べる上限 */
 const ENTRY_LIMIT = 20
 
@@ -129,12 +187,14 @@ interface OverviewProps {
   genres: Genre[]
   tags: Tag[]
   events: OshiEvent[]
+  wishes: WishInfo[]
   period: Period
   onPeriodChange: (p: Period) => void
   accent: string
   onOpenOshi: (tagId: string) => void
   onOpenEvent: (eventId: string) => void
   onAddEvent: () => void
+  onAddOshi: () => void
 }
 
 /**
@@ -142,7 +202,7 @@ interface OverviewProps {
  * 上のカードは推し別・イベント別を切り替えても変えず、推し活費の合計・支出に占める割合・イベントの回数を出す
  */
 export function OshiOverview({
-  entries, genres, tags, events, period, onPeriodChange, accent, onOpenOshi, onOpenEvent, onAddEvent,
+  entries, genres, tags, events, wishes, period, onPeriodChange, accent, onOpenOshi, onOpenEvent, onAddEvent, onAddOshi,
 }: OverviewProps) {
   const [view, setView] = useState<'oshi' | 'event'>('oshi')
   const r = resolvePeriod(period)
@@ -165,10 +225,10 @@ export function OshiOverview({
         tag: t,
         value: sumSpend(list),
         eventCount: evs.filter(ev => ev.tagIds.includes(t.id)).length,
+        wishCount: wishes.filter(w => w.fulfilledAt === '' && w.tagIds.includes(t.id)).length,
         segments: genreSegments(list, genres),
       }
     })
-    .filter(x => x.value > 0 || x.eventCount > 0)
     .sort((a, b) => b.value - a.value)
 
   // イベントは始まった月ごとにまとめる
@@ -211,26 +271,29 @@ export function OshiOverview({
 
       {view === 'oshi' ? (
         oshiTags.length === 0 ? (
-          <p className="empty-hint">
-            推しのタグがありません<br />
-            「その他 &gt; タグ管理」で推しの名前のタグに「推し」の印を付けると、推しごとに集計されます
-          </p>
-        ) : oshiRows.length === 0 ? (
-          <p className="empty-hint">この期間の推し活の記録はありません</p>
+          <>
+            <button className="btn-sub add-row-btn" onClick={onAddOshi}>＋ 推しを追加</button>
+            <p className="empty-hint">
+              推しがまだいません<br />
+              推しの名前を追加して、家計簿の記録やイベントにタグとして付けると、推しごとに集計されます
+            </p>
+          </>
         ) : (
           <>
+            <button className="btn-sub add-row-btn" onClick={onAddOshi}>＋ 推しを追加</button>
             <ul className="item-list">
-              {oshiRows.map(({ tag, value, eventCount, segments }) => {
+              {oshiRows.map(({ tag, value, eventCount, wishCount, segments }) => {
                 const share = totals.oshi > 0 ? Math.round((value / totals.oshi) * 100) : 0
                 return (
                   <li key={tag.id}>
                     <button className="row-card" onClick={() => onOpenOshi(tag.id)}>
-                      <span className="genre-dot" style={{ background: `${tag.color}33`, width: 34, height: 34, fontSize: 15, color: readableColor(tag.color), fontWeight: 700 }}>
-                        {tag.name.slice(0, 1)}
+                      <span className="genre-dot" style={{ background: `${tag.color}33`, width: 34, height: 34, fontSize: tag.icon ? 17 : 15, color: readableColor(tag.color), fontWeight: 700 }}>
+                        {/* アイコンが無ければ名前の1文字目 */}
+                        {tag.icon || tag.name.slice(0, 1)}
                       </span>
                       <span className="row-main">
                         <span className="row-title" style={{ color: readableColor(tag.color) }}>#{tag.name}</span>
-                        <span className="row-sub">イベント {eventCount}回</span>
+                        <span className="row-sub">イベント {eventCount}回{wishCount > 0 && `・貯金中のウィッシュ ${wishCount}件`}</span>
                         <StackBar segments={segments} />
                       </span>
                       <span className="row-right">
@@ -289,18 +352,21 @@ export function OshiOverview({
 }
 
 /** 推し1人の詳細（下位ページの中身） */
-export function OshiDetail({ tag, entries, genres, tags, events, period, onPeriodChange, accent, years, onOpenEvent }: {
+export function OshiDetail({ tag, entries, genres, tags, events, wishes, period, onPeriodChange, accent, years, onOpenEvent, onEdit }: {
   tag: Tag
   entries: LedgerEntry[]
   genres: Genre[]
   tags: Tag[]
   events: OshiEvent[]
+  wishes: WishInfo[]
   period: Period
   onPeriodChange: (p: Period) => void
   accent: string
   /** 記録のある年（全期間の推移に使う） */
   years: string[]
   onOpenEvent: (eventId: string) => void
+  /** 推し（タグ）の名前・色を直す */
+  onEdit: () => void
 }) {
   const r = resolvePeriod(period)
   const ctx = oshiContext(tags, events)
@@ -314,6 +380,8 @@ export function OshiDetail({ tag, entries, genres, tags, events, period, onPerio
   const eventSum = evs.reduce((s, ev) => s + sumSpend(eventEntries(ev.id, entries)), 0)
   const segments = genreSegments(list, genres)
   const color = tag.color
+  const myWishes = wishesOf(wishes, tag.id, r)
+  const savingTotal = myWishes.saving.reduce((s, w) => s + w.kept, 0)
 
   const axis = trendAxis(r, years, 12)
   const keyOf = (date: string) => (axis.byYear ? yearOf(date) : monthOf(date))
@@ -326,10 +394,15 @@ export function OshiDetail({ tag, entries, genres, tags, events, period, onPerio
 
   return (
     <>
-      <PeriodPicker period={period} onChange={onPeriodChange} accent={accent} />
+      <div className="detail-toolbar">
+        <PeriodPicker period={period} onChange={onPeriodChange} accent={accent} />
+        <button className="btn-sub event-edit" style={{ background: readableColor(color), color: '#fff' }} onClick={onEdit}>
+          <PiPencilSimple /> 編集
+        </button>
+      </div>
 
       <div className="card balance-card">
-        <div className="balance-label">#{tag.name} に使った額</div>
+        <div className="balance-label">{tag.icon && `${tag.icon} `}#{tag.name} に使った額</div>
         <div className="balance-main">{total.toLocaleString()}円</div>
         <div className="balance-delta">{deltaText(r, prevTotal, '額')}</div>
         <div className="balance-split">
@@ -369,6 +442,16 @@ export function OshiDetail({ tag, entries, genres, tags, events, period, onPerio
         </ul>
       )}
 
+      {(myWishes.saving.length > 0 || myWishes.fulfilled.length > 0) && (
+        <>
+          <div className="section-header">
+            <h3>ウィッシュ</h3>
+            {myWishes.saving.length > 0 && <span className="row-note">貯金中 {savingTotal.toLocaleString()}円</span>}
+          </div>
+          <WishRows wishes={[...myWishes.saving, ...myWishes.fulfilled]} />
+        </>
+      )}
+
       {list.length > 0 && (
         <>
           <div className="section-header"><h3>記録</h3><span className="row-note">{list.length}件</span></div>
@@ -377,7 +460,8 @@ export function OshiDetail({ tag, entries, genres, tags, events, period, onPerio
       )}
 
       <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
-        #{tag.name} が付いた支出と、#{tag.name} のイベントに入れた支出を数えています
+        #{tag.name} が付いた支出と、#{tag.name} のイベントに入れた支出を数えています。
+        ウィッシュは貯金中のものすべてと、この期間に叶えたものを出しています（叶えたときの支出は使った額に入ります）
       </p>
     </>
   )

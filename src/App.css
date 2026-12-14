@@ -2199,3 +2199,8 @@ button.event-edit {
 
 /* 下位ページで単独に並べる記録の一覧（ジャンルの下に開くものより左を詰める） */
 .genre-entries.standalone { padding-left: 0.25rem; margin-bottom: 0.5rem; }
+
+/* 推しの詳細：期間ボタンと編集ボタンを1行に並べる */
+.detail-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+.detail-toolbar .period-bar { min-width: 0; }
+.detail-toolbar .event-edit { margin-top: 0.35rem; border: none; }

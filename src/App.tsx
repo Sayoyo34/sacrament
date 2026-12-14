@@ -450,17 +450,31 @@ export default function App() {
 
   // ── 貯金目標 ───────────────────────────
   function saveGoal(d: GoalDraft) {
+    // タグは付いているときだけ持たせる（付けたことのないウィッシュのデータは今までと同じ形のまま）
+    const tagPart = d.tagIds.length > 0 ? { tagIds: d.tagIds } : {}
     if (d.id === null) {
       const order = goals.reduce((m, g) => Math.max(m, g.order), -1) + 1
       setGoals(prev => [...prev, {
         id: generateId(), name: d.name, icon: d.icon || '🐷', color: d.color,
-        targetAmount: d.targetAmount, order,
+        targetAmount: d.targetAmount, order, ...tagPart,
       }])
       return
     }
-    setGoals(prev => prev.map(g => g.id === d.id
-      ? { ...g, name: d.name, icon: d.icon || '🐷', color: d.color, targetAmount: d.targetAmount }
-      : g))
+    const old = goals.find(g => g.id === d.id)
+    setGoals(prev => prev.map(g => {
+      if (g.id !== d.id) return g
+      const { tagIds: _old, ...rest } = g
+      return { ...rest, name: d.name, icon: d.icon || '🐷', color: d.color, targetAmount: d.targetAmount, ...tagPart }
+    }))
+    // 叶えたウィッシュなら、家計簿の記録のタグも付け直す（外したタグは外し、足したタグは足す。記録に直接付けたタグは残す）
+    if (old?.entryId) {
+      const before = old.tagIds ?? []
+      setEntries(prev => prev.map(e => {
+        if (e.id !== old.entryId) return e
+        const kept = e.tagIds.filter(t => !before.includes(t) || d.tagIds.includes(t))
+        return { ...e, tagIds: [...kept, ...d.tagIds.filter(t => !kept.includes(t))] }
+      }))
+    }
   }
 
   /** 消した目標を参照していた貯金の記録とタスクを、行き先なしに戻す */
@@ -512,7 +526,7 @@ export default function App() {
 
     setEntries(prev => [...prev, {
       id: entryId, walletId: d.walletId, label: d.label, amount: -spent,
-      date: d.date, genreId: d.genreId, tagIds: [], memo: '', transfer: false,
+      date: d.date, genreId: d.genreId, tagIds: goal.tagIds ?? [], memo: '', transfer: false,
     }])
     setWallets(prev => prev.map(w => w.id === d.walletId ? { ...w, balance: w.balance - spent } : w))
 
@@ -593,15 +607,17 @@ export default function App() {
   function saveTag(d: LabelDraft): string {
     // 推しの印は付いているときだけ持たせる（付けたことのないタグのデータは今までと同じ形のまま）
     const oshi = d.oshi ? { oshi: true } : {}
+    // アイコンも付けたときだけ持たせる
+    const icon = d.icon.trim() ? { icon: d.icon.trim() } : {}
     if (d.id === null) {
       const id = generateId()
-      setTags(prev => [...prev, { id, name: d.name, color: d.color, ...oshi }])
+      setTags(prev => [...prev, { id, name: d.name, color: d.color, ...oshi, ...icon }])
       return id
     }
     setTags(prev => prev.map(t => {
       if (t.id !== d.id) return t
-      const { oshi: _old, ...rest } = t
-      return { ...rest, name: d.name, color: d.color, ...(d.oshi === undefined ? (t.oshi ? { oshi: true } : {}) : oshi) }
+      const { oshi: _old, icon: _oldIcon, ...rest } = t
+      return { ...rest, name: d.name, color: d.color, ...(d.oshi === undefined ? (t.oshi ? { oshi: true } : {}) : oshi), ...icon }
     }))
     return d.id
   }
@@ -615,6 +631,12 @@ export default function App() {
       ? { ...p, tagIds: p.tagIds.filter(x => !ids.includes(x)) } : p))
     setOshiEvents(prev => prev.map(ev => ev.tagIds.some(x => ids.includes(x))
       ? { ...ev, tagIds: ev.tagIds.filter(x => !ids.includes(x)) } : ev))
+    setGoals(prev => prev.map(g => {
+      if (!g.tagIds?.some(x => ids.includes(x))) return g
+      const { tagIds, ...rest } = g
+      const left = tagIds.filter(x => !ids.includes(x))
+      return left.length > 0 ? { ...rest, tagIds: left } : rest
+    }))
   }
 
   // ── イベント（ライブ・ゲーム内イベントなど） ──
@@ -689,15 +711,15 @@ export default function App() {
     savingsByGoal.set(e.goalId, cur)
   })
 
-  function rowOf(id: string, name: string, icon: string, color: string, targetAmount: number): GoalRow {
+  function rowOf(id: string, name: string, icon: string, color: string, targetAmount: number, tagIds: string[] = []): GoalRow {
     const s = savingsByGoal.get(id) ?? { earned: 0, withdrawn: 0 }
-    return { id, name, icon, color, targetAmount, earned: s.earned, withdrawn: s.withdrawn, kept: s.earned - s.withdrawn }
+    return { id, name, icon, color, targetAmount, tagIds, earned: s.earned, withdrawn: s.withdrawn, kept: s.earned - s.withdrawn }
   }
 
   const unassigned = savingsByGoal.get('')
   const goalRows: GoalRow[] = [
     ...goals.filter(g => !g.fulfilledAt).sort((a, b) => a.order - b.order)
-      .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount)),
+      .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount, g.tagIds)),
     // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
     // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
     ...(unassigned && unassigned.earned - unassigned.withdrawn > 0
@@ -712,6 +734,7 @@ export default function App() {
       const entry = g.entryId ? entries.find(e => e.id === g.entryId) : undefined
       return {
         id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount,
+        tagIds: g.tagIds ?? [],
         fulfilledAt: g.fulfilledAt,
         spentAmount: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
         usedSavings: g.usedSavings ?? 0,
@@ -737,6 +760,8 @@ export default function App() {
         onCompleteTask={completeTask}
         onUncompleteTask={uncompleteTask}
         onSaveGoal={saveGoal}
+        tags={tags}
+        onSaveTag={saveTag}
         onRemoveGoals={removeGoals}
         onApplyGoalEdit={applyGoalEdit}
         onAddSavings={addSavings}
@@ -800,6 +825,7 @@ export default function App() {
             onOpenTask={openTaskDetail}
             onSaveEvent={saveEvent}
             onRemoveEvent={removeEvent}
+            onSaveTag={saveTag}
           />
         )}
         {/*
@@ -822,6 +848,10 @@ export default function App() {
             onSaveTag={saveTag}
             onRemoveTags={removeTags}
             onApplyTagEdit={applyTagEdit}
+            oshiEvents={oshiEvents}
+            entries={entries}
+            onSaveEvent={saveEvent}
+            onRemoveEvent={removeEvent}
             onReset={handleReset}
             hasSupabase={hasSupabase}
             session={session}

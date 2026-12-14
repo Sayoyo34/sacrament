@@ -30,6 +30,8 @@ export interface Tag {
   color: string;
   /** 推しの名前のタグ。分析の「推し・イベント分析」で推しごとに集計する */
   oshi?: boolean;
+  /** 絵文字。付けたときだけ持つ。推し・イベント分析やタグ管理の一覧で使う */
+  icon?: string;
 }
 
 /**
@@ -108,6 +110,7 @@ export interface GoalRow {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
   earned: number;
   withdrawn: number;
   kept: number;
@@ -120,6 +123,7 @@ export interface GoalDraft {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
 }
 
 /** つもり貯金の行き先。緊急用・一人暮らし初期費用など */
@@ -130,6 +134,8 @@ export interface Goal {
   color: string;
   targetAmount: number;  // 0 = 上限なし
   order: number;
+  /** タグ（#推しの名前 など）。付けたときだけ持つ。叶えたときの家計簿の記録にも同じタグを付ける */
+  tagIds?: string[];
   /** 叶えた日（YYYY-MM-DD）。入っていれば「達成済み」で、一覧や計算には出さず履歴にだけ出す */
   fulfilledAt?: string;
   /** 達成時に家計簿に記録した支出額（記録時点の値） */
@@ -147,6 +153,7 @@ export interface FulfilledWish {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
   fulfilledAt: string;
   /** 家計簿の記録が残っていればその今の額、消されていれば達成時の額 */
   spentAmount: number;

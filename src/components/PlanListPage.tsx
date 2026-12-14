@@ -12,6 +12,7 @@ import EditableList, { EditToolbar, ReorderButton, type EditRow } from './Editab
 import { useEditSession } from '../useEditSession'
 import { paymentLabel, shortDateText, type PlanDraft } from '../plans'
 import { yen } from '../utils'
+import { readableColor } from '../palette'
 import { firstError, inRange, notNegative, required } from '../validation'
 
 interface Props {
@@ -167,6 +168,7 @@ export default function PlanListPage({
         <DetailModal
           icon={editGenre?.icon ?? <PiNotepad />}
           color={editGenre ? `${editGenre.color}55` : soft}
+          accent={editGenre ? readableColor(editGenre.color) : undefined}
           name={editing.name}
           onNameChange={v => setEditing({ ...editing, name: v })}
           namePlaceholder="例: Netflix"

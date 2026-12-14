@@ -5,11 +5,12 @@ import TopTabs from '../components/TopTabs'
 import SubPage from '../components/SubPage'
 import PeriodPicker from '../components/PeriodPicker'
 import EventSheet, { type EventDraft } from '../components/EventSheet'
-import { EventDetail, OshiDetail, OshiOverview } from '../components/OshiAnalysis'
+import { LabelSheet, type LabelDraft } from '../components/LabelListPage'
+import { EventDetail, OshiDetail, OshiOverview, type WishInfo } from '../components/OshiAnalysis'
 import { useSwipeTabs } from '../useSwipeNav'
 import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, type Slice } from '../components/Charts'
 import { TagFilter } from '../components/Pickers'
-import { readableColor } from '../palette'
+import { PALETTE, readableColor } from '../palette'
 import { themeOf } from '../theme'
 import { DEFAULT_PERIOD, inPeriod, periodOfMonth, periodOfYear, resolvePeriod, trendAxis, type Period } from '../period'
 import { eventsIn, oshiContext, oshiTotals } from '../oshi'
@@ -34,6 +35,8 @@ interface Props {
   onOpenTask: (taskId: string) => void
   onSaveEvent: (draft: EventDraft) => string
   onRemoveEvent: (id: string) => void
+  /** 推し（推しのタグ）を作る・直す */
+  onSaveTag: (draft: LabelDraft) => string
 }
 
 /** 収入と支出の合計。振替は呼び出し側で除いておく */
@@ -54,7 +57,7 @@ function signed(n: number) {
 }
 
 export default function AnalysisPage({
-  entries, genres, tags, tasks, goals, savingsEvents, oshiEvents, onOpenTask, onSaveEvent, onRemoveEvent,
+  entries, genres, tags, tasks, goals, savingsEvents, oshiEvents, onOpenTask, onSaveEvent, onRemoveEvent, onSaveTag,
 }: Props) {
   const theme = themeOf('analysis')
   const [tab, setTab] = useState<Tab>('balance')
@@ -69,6 +72,7 @@ export default function AnalysisPage({
   const [oshiTagId, setOshiTagId] = useState<string | null>(null)
   const [eventId, setEventId] = useState<string | null>(null)
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null)
+  const [oshiDraft, setOshiDraft] = useState<LabelDraft | null>(null)
 
   function setPeriod(p: Period) {
     setPeriodState(p)
@@ -131,6 +135,19 @@ export default function AnalysisPage({
   const oshiSum = oshiTotals(entries, oshiCtx, r)
   const oshiEventCount = eventsIn(oshiEvents, r).length
 
+  // 推し・イベント分析に出すウィッシュ。貯まっている額は貯金の記録から、使った額は家計簿の記録（消されていれば叶えたときの額）から出す
+  const wishes: WishInfo[] = goals
+    .filter(g => (g.tagIds ?? []).length > 0)
+    .map(g => {
+      const entry = g.entryId ? entries.find(e => e.id === g.entryId) : undefined
+      return {
+        id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds ?? [],
+        kept: savingsEvents.filter(e => e.goalId === g.id).reduce((s, e) => s + e.amount, 0),
+        fulfilledAt: g.fulfilledAt ?? '',
+        spent: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
+      }
+    })
+
   // ── 内訳：ジャンル別（支出／収入） ──
   const scopedKind = flows.filter(e => inSpan(e.date) && (kind === 'expense' ? e.amount < 0 : e.amount > 0))
   const kindTotal = kind === 'expense' ? current.expense : current.income
@@ -173,7 +190,12 @@ export default function AnalysisPage({
     .sort((a, b) => b.value - a.value)
 
   // ── 貯金履歴 ──
-  // 収支分析と同じく、選んだ期間に貯めた額・使った額と、その差し引きを出す
+  // 収支分析と同じく、選んだ期間に貯めた額・使った額と、その差し引きを出す。
+  // タグで絞り込んだときは、そのタグが付いたウィッシュへの貯金だけを数える（行き先なしの貯金は入らない）
+  const goalTagsOf = (goalId: string) => goals.find(g => g.id === goalId)?.tagIds ?? []
+  const wishMatches = (goalId: string) => filterTags.length === 0 || (goalId !== '' && matchesTags(goalTagsOf(goalId), filterTags))
+  const savingsList = savingsEvents.filter(e => wishMatches(e.goalId))
+  const shownGoals = goals.filter(g => wishMatches(g.id))
   function sumSavings(list: SavingsEvent[]) {
     let earned = 0
     let used = 0
@@ -183,11 +205,11 @@ export default function AnalysisPage({
     }
     return { earned, used, net: earned - used }
   }
-  const savingsCurrent = sumSavings(savingsEvents.filter(e => inSpan(e.date)))
-  const savingsPrevSum = r.prev ? sumSavings(savingsEvents.filter(e => inPeriod(e.date, r.prev!))) : null
+  const savingsCurrent = sumSavings(savingsList.filter(e => inSpan(e.date)))
+  const savingsPrevSum = r.prev ? sumSavings(savingsList.filter(e => inPeriod(e.date, r.prev!))) : null
   const savingsPrev = savingsPrevSum && (savingsPrevSum.earned > 0 || savingsPrevSum.used > 0) ? savingsPrevSum : null
-  const fulfilledCount = goals.filter(g => g.fulfilledAt).length
-  const activeWishCount = goals.length - fulfilledCount
+  const fulfilledCount = shownGoals.filter(g => g.fulfilledAt).length
+  const activeWishCount = shownGoals.length - fulfilledCount
 
   // 推移：月は選んだ月までの6か月（12本だとスマホ幅で数字が重なる）。ほかは収支分析と同じ区切り
   const savingsAxis = trendAxis(r, yearOptions, 6)
@@ -196,7 +218,7 @@ export default function AnalysisPage({
     key: k,
     // 軸は「○月」だけ。何年かはふきだしで出す
     label: savingsAxis.byYear ? `${k}年` : `${Number(k.split('-')[1])}月`,
-    value: savingsEvents
+    value: savingsList
       .filter(e => savingsKeyOf(e.date) === k && e.amount > 0)
       .reduce((s, e) => s + e.amount, 0),
   }))
@@ -204,7 +226,7 @@ export default function AnalysisPage({
 
   // タスク別の貢献額（選んだ期間に貯めた分）
   const byTask = new Map<string, number>()
-  savingsEvents
+  savingsList
     .filter(e => inSpan(e.date) && e.amount > 0)
     .forEach(e => { byTask.set(e.label, (byTask.get(e.label) ?? 0) + e.amount) })
   const taskRanking = [...byTask.entries()].sort((a, b) => b[1] - a[1])
@@ -214,7 +236,8 @@ export default function AnalysisPage({
   // 指定した期間は、登録した日（期間の始まりより前なら始まりの日）から期間の終わり（今日より先なら今日）まで
   const today = todayStr()
   const dailyStats = tasks
-    .filter(t => t.repeat === 'daily')
+    // タグで絞り込んだときは、そのタグのウィッシュに貯めているタスクだけ
+    .filter(t => t.repeat === 'daily' && wishMatches(t.goalId))
     .sort((a, b) => a.order - b.order)
     .map(t => {
       // 登録日を持たない古いタスクは、最初に達成した日を登録日の代わりにする
@@ -459,9 +482,12 @@ export default function AnalysisPage({
         ) : (
           <>
             {spanPicker}
+            <TagFilter tags={tags} selected={filterTags} onChange={setFilterTags} />
 
             <div className="card balance-card">
-              <div className="balance-label">{r.unit === 'all' ? 'いま貯まっている額' : '増えた貯金'}</div>
+              <div className="balance-label">
+                {filterNames && `${filterNames}の`}{r.unit === 'all' ? 'いま貯まっている額' : '増えた貯金'}
+              </div>
               <div className={`balance-main ${savingsCurrent.net < 0 ? 'remaining-negative' : savingsCurrent.net > 0 ? 'remaining-positive' : ''}`}>
                 {r.unit === 'all' ? `${savingsCurrent.net.toLocaleString()}円` : signed(savingsCurrent.net)}
               </div>
@@ -491,6 +517,12 @@ export default function AnalysisPage({
               <Bars data={savingsTrend} color={theme.accent} highlight={r.unit === 'month' ? month : undefined} />
             </div>
 
+            {filterTags.length > 0 && (
+              <p className="summary" style={{ textAlign: 'center', margin: '-0.25rem 0 0.5rem' }}>
+                {filterNames}が付いたウィッシュへの貯金だけを数えています
+              </p>
+            )}
+
             <div className="section-header"><h3>貯金内訳</h3></div>
             {taskRanking.length === 0 ? (
               <p className="empty-hint">この期間の記録がありません</p>
@@ -515,7 +547,9 @@ export default function AnalysisPage({
 
             <div className="section-header"><h3>繰り返しタスク</h3></div>
             {dailyStats.length === 0 ? (
-              <p className="empty-hint">繰り返しタスクがありません</p>
+              <p className="empty-hint">
+                {filterTags.length > 0 ? `${filterNames}のウィッシュに貯めている繰り返しタスクはありません` : '繰り返しタスクがありません'}
+              </p>
             ) : (
               <>
                 <ul className="item-list">
@@ -562,29 +596,33 @@ export default function AnalysisPage({
             genres={genres}
             tags={tags}
             events={oshiEvents}
+            wishes={wishes}
             period={period}
             onPeriodChange={setPeriod}
             accent={theme.accent}
             onOpenOshi={setOshiTagId}
             onOpenEvent={setEventId}
             onAddEvent={() => setEventDraft(newEventDraft())}
+            onAddOshi={() => setOshiDraft({ id: null, name: '', color: PALETTE[0], icon: '', oshi: true })}
           />
         </SubPage>
       )}
 
       {oshiTag && (
-        <SubPage title={`#${oshiTag.name}`} accent={theme.accent} soft={theme.soft} onClose={() => setOshiTagId(null)}>
+        <SubPage title={`${oshiTag.icon ? `${oshiTag.icon} ` : ''}#${oshiTag.name}`} accent={theme.accent} soft={theme.soft} onClose={() => setOshiTagId(null)}>
           <OshiDetail
             tag={oshiTag}
             entries={entries}
             genres={genres}
             tags={tags}
             events={oshiEvents}
+            wishes={wishes}
             period={period}
             onPeriodChange={setPeriod}
             accent={theme.accent}
             years={yearOptions}
             onOpenEvent={setEventId}
+            onEdit={() => setOshiDraft({ id: oshiTag.id, name: oshiTag.name, color: oshiTag.color, icon: oshiTag.icon ?? '', oshi: !!oshiTag.oshi })}
           />
         </SubPage>
       )}
@@ -603,6 +641,20 @@ export default function AnalysisPage({
             })}
           />
         </SubPage>
+      )}
+
+      {oshiDraft && (
+        <LabelSheet
+          initial={oshiDraft}
+          kind="タグ"
+          items={tags}
+          withIcon={false}
+          withOshi
+          prefix="#"
+          namePlaceholder="例: 推しの名前"
+          onSave={d => { onSaveTag(d) }}
+          onClose={() => setOshiDraft(null)}
+        />
       )}
 
       {eventDraft && (

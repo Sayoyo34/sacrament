@@ -88,6 +88,11 @@ export function eventDateLabel(ev: OshiEvent) {
 }
 
 /** 開始日の新しい順。同じ日なら終わりの遅いほうを上に */
+/** 期間の終わりが遅いものから並べる（終わりが同じなら始まりが遅いもの） */
+export function byEventLatestEnd(a: OshiEvent, b: OshiEvent) {
+  return (b.endDate || b.startDate).localeCompare(a.endDate || a.startDate) || b.startDate.localeCompare(a.startDate)
+}
+
 export function byEventNewest(a: OshiEvent, b: OshiEvent) {
   return b.startDate.localeCompare(a.startDate) || (b.endDate || b.startDate).localeCompare(a.endDate || a.startDate)
 }

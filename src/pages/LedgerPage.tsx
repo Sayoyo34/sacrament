@@ -591,6 +591,7 @@ export default function LedgerPage({
         <DetailModal
           icon={draftGenre?.icon ?? <PiReceipt />}
           color={draftGenre ? `${draftGenre.color}55` : theme.soft}
+          accent={draftGenre ? readableColor(draftGenre.color) : undefined}
           name={draft.label}
           onNameChange={v => setDraft({ ...draft, label: v })}
           namePlaceholder="例: 新幹線"
