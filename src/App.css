@@ -1963,7 +1963,6 @@ input.input-error, input.input-error:focus { border-color: #e53e3e; background: 
   white-space: nowrap;
 }
 .flow-table tr.selected td { background: var(--code-bg); font-weight: 700; }
-.flow-table tr { cursor: pointer; }
 .flow-table tfoot td { font-weight: 700; border-bottom: none; border-top: 1px solid var(--border); }
 
 .genre-entries { padding: 0.1rem 0 0.4rem 2.9rem; margin: 0; list-style: none; }

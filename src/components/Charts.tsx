@@ -163,12 +163,12 @@ export interface FlowPoint {
 /**
  * 期間ごとの収入と支出を左右に並べた棒グラフ。
  * 赤と緑は色覚によって見分けにくいので、並び順（収入が左）と凡例でも区別できるようにしている。
- * 列をタップするとその期間を選び、その列の金額をふきだしで出す（パソコンはカーソルを合わせると出る）。
+ * 列をタップするとその列の金額をふきだしで出す（パソコンはカーソルを合わせると出る）。
+ * 押し間違えやすいので、タップで期間を切り替えることはしない。
  */
-export function FlowBars({ data, highlight, onSelect }: {
+export function FlowBars({ data, highlight }: {
   data: FlowPoint[]
   highlight?: string
-  onSelect?: (key: string) => void
 }) {
   const max = Math.max(1, ...data.map(d => Math.max(d.income, d.expense)))
   const { active, shown, ref, colProps } = useBarTip()
@@ -198,7 +198,6 @@ export function FlowBars({ data, highlight, onSelect }: {
               className={`bar-col flow-col${highlight === d.key ? " active" : ""}`}
               aria-label={`${d.label}　収入 ${d.income.toLocaleString()}円 ／ 支出 ${d.expense.toLocaleString()}円`}
               {...colProps(d.key)}
-              onClick={() => onSelect?.(d.key)}
             >
               <span className="bar-stack flow-pair" style={{ opacity: dim ? 0.4 : 1 }}>
                 <span className="flow-bar" style={{ height: `${(d.income / max) * 100}%`, background: INCOME_COLOR }} />
