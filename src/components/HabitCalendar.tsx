@@ -44,7 +44,7 @@ export default function HabitCalendar({ month, color, completedDates, onToggle }
             className={className}
             style={style}
             aria-pressed={on}
-            aria-label={`${Number(date.slice(5, 7))}月${Number(date.slice(8))}日 ${on ? '達成済み' : '未達成'}`}
+            aria-label={`${Number(date.slice(5, 7))}月${Number(date.slice(8))}日 ${on ? '完了' : '未完了'}`}
             onClick={() => onToggle(date)}
           >
             {n}

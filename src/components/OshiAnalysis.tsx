@@ -461,7 +461,7 @@ export function OshiDetail({ tag, entries, genres, tags, events, wishes, period,
 
       <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
         {tag.name} のタグが付いた支出と、{tag.name} のイベントに入れた支出を数えています。
-        ウィッシュは貯金中のものすべてと、この期間に叶えたものを出しています（叶えたときの支出は使った額に入ります）
+        ウィッシュは貯金中のものすべてと、この期間に叶えたものを出しています（叶えたものは使った額を出しています）
       </p>
     </>
   )

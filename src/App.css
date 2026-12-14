@@ -1420,6 +1420,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 
 .form-error::before { content: '⚠ '; }
 
+/* 入力欄そのものの不備。フォーカス中も赤枠のままにする */
+input.input-error, input.input-error:focus { border-color: #e53e3e; background: #fdecea; }
+.summary.text-error { color: #a32617; font-weight: 600; }
+
 .type-toggle { display: flex; gap: 0.5rem; }
 .type-toggle button { flex: 1; padding: 0.5rem; }
 

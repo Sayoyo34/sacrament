@@ -419,7 +419,7 @@ export default function App() {
           : goal
             ? `「${goal.name}」からすでに取り崩されている`
             : 'すでに取り崩しに使われている'
-        return `この達成で貯めた ${event.amount.toLocaleString()}円は、${why}ため取り消せません。`
+        return `この完了で貯めた ${event.amount.toLocaleString()}円は、${why}ため取り消せません。`
       }
     }
 
@@ -510,25 +510,18 @@ export default function App() {
   }
 
   /**
-   * ウィッシュを叶えたとき：家計簿に支出を記録し、使った額までつもり貯金を取り崩して、ウィッシュを「達成済み」にする。
+   * ウィッシュを叶えたとき：選んだ額だけつもり貯金を取り崩して、ウィッシュを「達成済み」にする。
+   * 家計簿はレシートやカードの履歴から別に入れるので、ここでは記録しない。
    * ウィッシュは消さずに履歴として残す（取り消しはできない）。
-   * 貯めた額が使った額より多ければ、余りは行き先なしへ付け替える
+   * 取り崩さなかった残りは、選んだ行き先（既定は行き先なし）へ付け替える
    */
   function fulfillWish(d: FulfillDraft) {
     const goal = goals.find(g => g.id === d.goalId)
     if (!goal || goal.fulfilledAt) return
     const stat = savingsByGoal.get(goal.id) ?? { earned: 0, withdrawn: 0 }
     const kept = stat.earned - stat.withdrawn
-    const used = Math.max(0, Math.min(kept, d.amount))
+    const used = Math.max(0, Math.min(kept, d.withdraw))
     const leftover = kept - used
-    const entryId = generateId()
-    const spent = Math.abs(d.amount)
-
-    setEntries(prev => [...prev, {
-      id: entryId, walletId: d.walletId, label: d.label, amount: -spent,
-      date: d.date, genreId: d.genreId, tagIds: goal.tagIds ?? [], memo: '', transfer: false,
-    }])
-    setWallets(prev => prev.map(w => w.id === d.walletId ? { ...w, balance: w.balance - spent } : w))
 
     const events: SavingsEvent[] = []
     if (used > 0) {
@@ -538,7 +531,7 @@ export default function App() {
       const label = `${goal.name} の余り`
       events.push(
         { id: generateId(), date: d.date, amount: -leftover, taskId: '', goalId: goal.id, label, transfer: true },
-        { id: generateId(), date: d.date, amount: leftover, taskId: '', goalId: '', label, transfer: true },
+        { id: generateId(), date: d.date, amount: leftover, taskId: '', goalId: d.leftoverGoalId, label, transfer: true },
       )
     }
     if (events.length) setSavingsEvents(prev => [...prev, ...events])
@@ -546,7 +539,7 @@ export default function App() {
     // このウィッシュに貯めていたタスクは、選んだ次の貯金先へ付け替える
     setTasks(prev => prev.map(t => t.goalId === goal.id ? { ...t, goalId: d.nextGoalId } : t))
     setGoals(prev => prev.map(g => g.id === goal.id
-      ? { ...g, fulfilledAt: d.date, spentAmount: spent, usedSavings: used, entryId }
+      ? { ...g, fulfilledAt: d.date, usedSavings: used }
       : g))
   }
 
@@ -727,7 +720,8 @@ export default function App() {
       : []),
   ]
 
-  // 達成済みウィッシュ（新しい順）。使った額は家計簿の記録を直していればその額を出す
+  // 達成済みウィッシュ（新しい順）。使った額は家計簿の記録を直していればその額を出す。
+  // 家計簿に記録せずに叶えたもの（今の達成のしかた）は、取り崩した額を使った額とする
   const fulfilledWishes: FulfilledWish[] = goals
     .filter((g): g is Goal & { fulfilledAt: string } => !!g.fulfilledAt)
     .map(g => {
@@ -736,7 +730,7 @@ export default function App() {
         id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount,
         tagIds: g.tagIds ?? [],
         fulfilledAt: g.fulfilledAt,
-        spentAmount: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
+        spentAmount: entry ? Math.abs(entry.amount) : (g.spentAmount ?? g.usedSavings ?? 0),
         usedSavings: g.usedSavings ?? 0,
         entryId: g.entryId ?? '',
         entryExists: !!entry,
@@ -748,12 +742,10 @@ export default function App() {
       <SavingsPage
         tasks={tasks}
         savingsEvents={savingsEvents}
-        genres={genres}
         goalRows={goalRows}
         savingsEarned={savingsEarned}
         savingsWithdrawn={savingsWithdrawn}
         totalBalance={totalBalance}
-        wallets={wallets}
         onSaveTask={saveTask}
         onRemoveTask={removeTask}
         onApplyTaskEdit={applyTaskEdit}
@@ -766,7 +758,6 @@ export default function App() {
         onApplyGoalEdit={applyGoalEdit}
         onAddSavings={addSavings}
         onAssignSavings={assignSavings}
-        onSaveGenre={saveGenre}
         onWithdrawSavings={withdrawSavings}
         onFulfillWish={fulfillWish}
         fulfilledWishes={fulfilledWishes}

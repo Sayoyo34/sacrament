@@ -137,7 +137,7 @@ export default function AnalysisPage({
   const oshiSum = oshiTotals(entries, oshiCtx, r)
   const oshiEventCount = eventsIn(oshiEvents, r).length
 
-  // 推し・イベント分析に出すウィッシュ。貯まっている額は貯金の記録から、使った額は家計簿の記録（消されていれば叶えたときの額）から出す
+  // 推し・イベント分析に出すウィッシュ。貯まっている額は貯金の記録から、使った額は家計簿の記録（消されていれば叶えたときの額、家計簿に記録せずに叶えたものは取り崩した額）から出す
   const wishes: WishInfo[] = goals
     .filter(g => (g.tagIds ?? []).length > 0)
     .map(g => {
@@ -146,7 +146,7 @@ export default function AnalysisPage({
         id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds ?? [],
         kept: savingsEvents.filter(e => e.goalId === g.id).reduce((s, e) => s + e.amount, 0),
         fulfilledAt: g.fulfilledAt ?? '',
-        spent: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
+        spent: entry ? Math.abs(entry.amount) : (g.spentAmount ?? g.usedSavings ?? 0),
       }
     })
 
@@ -270,12 +270,12 @@ export default function AnalysisPage({
       }
     })
   const dailyNote = r.unit === 'month'
-    ? (month === thisMonth() ? '達成率は本日までの日数で計算しています' : `達成率は${monthLabel(month)}の日数で計算しています`)
+    ? (month === thisMonth() ? '完了率は本日までの日数で計算しています' : `完了率は${monthLabel(month)}の日数で計算しています`)
     : r.unit === 'year'
-      ? (year === yearOf(today) ? '達成率はタスクを登録した日（今年より前なら1月1日）から本日までの日数で計算しています' : `達成率はタスクを登録した日（${year}年より前なら1月1日）から${year}年末までの日数で計算しています`)
+      ? (year === yearOf(today) ? '完了率はタスクを登録した日（今年より前なら1月1日）から本日までの日数で計算しています' : `完了率はタスクを登録した日（${year}年より前なら1月1日）から${year}年末までの日数で計算しています`)
       : r.unit === 'custom'
-        ? '達成率はタスクを登録した日（期間の始まりより前なら始まりの日）から、期間の終わり（今日より先なら本日）までの日数で計算しています'
-        : '達成率はタスクを登録した日から本日までの日数で計算しています'
+        ? '完了率はタスクを登録した日（期間の始まりより前なら始まりの日）から、期間の終わり（今日より先なら本日）までの日数で計算しています'
+        : '完了率はタスクを登録した日から本日までの日数で計算しています'
 
   const spanPicker = <PeriodPicker period={period} onChange={setPeriod} accent={theme.accent} />
 
