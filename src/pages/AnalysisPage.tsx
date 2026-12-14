@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type TouchEvent as ReactTouchEvent } from 'react'
 import { PiClipboardText, PiFire, PiHeart, PiPiggyBank, PiQuestion } from 'react-icons/pi'
 import type { Genre, Goal, LedgerEntry, OshiEvent, SavingsEvent, Tag, Task } from '../types'
 import TopTabs from '../components/TopTabs'
@@ -7,14 +7,14 @@ import PeriodPicker from '../components/PeriodPicker'
 import EventSheet, { type EventDraft } from '../components/EventSheet'
 import { LabelSheet, type LabelDraft } from '../components/LabelListPage'
 import { EventDetail, OshiDetail, OshiOverview, type WishInfo } from '../components/OshiAnalysis'
-import { useSwipeTabs } from '../useSwipeNav'
+import { useSwipeNav, useSwipeTabs } from '../useSwipeNav'
 import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, type Slice } from '../components/Charts'
 import { TagFilter } from '../components/Pickers'
 import { PALETTE, readableColor } from '../palette'
 import { themeOf } from '../theme'
 import { DEFAULT_PERIOD, inPeriod, resolvePeriod, trendAxis, type Period } from '../period'
 import { eventsIn, oshiContext, oshiTotals } from '../oshi'
-import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, thisMonth, todayStr, yearOf, yen } from '../utils'
+import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, shiftMonth, thisMonth, todayStr, yearOf, yen } from '../utils'
 
 type Tab = 'balance' | 'savings'
 type Kind = 'expense' | 'income'
@@ -69,6 +69,8 @@ export default function AnalysisPage({
   const [openGenre, setOpenGenre] = useState<string | null>(null)
   // 推移の下の表（月別収支）。開いた状態で始め、たためるようにする
   const [showFlowTable, setShowFlowTable] = useState(true)
+  // 推移のグラフと表だけを何年ぶん前後にずらしているか（0 = 選んだ期間のまま、-1 = 12か月前）。上の期間は変えない
+  const [trendShift, setTrendShift] = useState(0)
   // 推し・イベント分析（下位ページ）と、そこから開く推し・イベントの詳細
   const [oshiOpen, setOshiOpen] = useState(false)
   const [oshiTagId, setOshiTagId] = useState<string | null>(null)
@@ -79,6 +81,7 @@ export default function AnalysisPage({
   function setPeriod(p: Period) {
     setPeriodState(p)
     setOpenGenre(null)
+    setTrendShift(0)
   }
 
   const r = resolvePeriod(period)
@@ -117,7 +120,23 @@ export default function AnalysisPage({
   const axis = trendAxis(r, yearOptions, 12)
   const keyOf = (date: string) => (axis.byYear ? yearOf(date) : monthOf(date))
   const axisLabel = (k: string) => (axis.byYear ? `${k}年` : `${Number(k.split('-')[1])}月`)
-  const trend: FlowPoint[] = axis.keys.map(k => {
+  // 月と年を選んでいるときだけ、グラフと表を12か月ずつ前後にずらせる
+  const canShiftTrend = !axis.byYear && (r.unit === 'month' || r.unit === 'year')
+  const shift = canShiftTrend ? trendShift : 0
+  const trendKeys = shift === 0 ? axis.keys : axis.keys.map(k => shiftMonth(k, shift * 12))
+  const firstRecordMonth = [...recordMonths].sort()[0] ?? thisMonth()
+  const canTrendOlder = canShiftTrend && trendKeys[0] > firstRecordMonth
+  const canTrendNewer = canShiftTrend && trendKeys[trendKeys.length - 1] < thisMonth()
+  const trendSwipe = useSwipeNav({
+    onSwipeRight: canTrendOlder ? () => setTrendShift(s => s - 1) : undefined,
+    onSwipeLeft: canTrendNewer ? () => setTrendShift(s => s + 1) : undefined,
+  })
+  // 上のタブ切り替え（収支分析／貯金履歴）の横スワイプに渡さない
+  const trendSwipeProps = {
+    onTouchStart: (e: ReactTouchEvent) => { e.stopPropagation(); trendSwipe.onTouchStart(e) },
+    onTouchEnd: (e: ReactTouchEvent) => { e.stopPropagation(); trendSwipe.onTouchEnd(e) },
+  }
+  const trend: FlowPoint[] = trendKeys.map(k => {
     const f = sumFlow(flows.filter(e => keyOf(e.date) === k))
     // 軸は「○月」だけ。何年かはふきだしで出す
     return { key: k, label: axisLabel(k), income: f.income, expense: f.expense }
@@ -125,7 +144,16 @@ export default function AnalysisPage({
   const trendTotal = trend.reduce((s, t) => ({ income: s.income + t.income, expense: s.expense + t.expense }), { income: 0, expense: 0 })
   const isFuture = (k: string) => !axis.byYear && k > thisMonth()
   const rowLabel = (k: string) => (axis.byYear ? `${k}年` : r.unit === 'year' ? `${Number(k.split('-')[1])}月` : monthLabel(k))
-  const trendTitle = r.unit === 'month' ? '12か月の推移' : r.unit === 'year' ? `${year}年の月別` : axis.byYear ? '年別の推移' : '月別の推移'
+  const shiftedTitle = () => {
+    const from = trendKeys[0], to = trendKeys[trendKeys.length - 1]
+    return yearOf(from) === yearOf(to)
+      ? `${yearOf(from)}年の月別`
+      : `${monthLabel(from)}〜${monthLabel(to)}`
+  }
+  const trendTitle = shift !== 0 ? shiftedTitle()
+    : r.unit === 'month' ? '12か月の推移' : r.unit === 'year' ? `${year}年の月別` : axis.byYear ? '年別の推移' : '月別の推移'
+  // 選んだ月がずらした範囲に無いときは強調しない（全部の棒が薄くなるため）
+  const trendHighlight = r.unit === 'month' && trendKeys.includes(month) ? month : undefined
 
   // ── 推し・イベント分析の入口に出す要約（タグの絞り込みとは関係なく数える） ──
   const oshiCtx = oshiContext(tags, oshiEvents)
@@ -343,9 +371,19 @@ export default function AnalysisPage({
 
             <div className="section-header">
               <h3>{trendTitle}</h3>
+              {canShiftTrend && (
+                <span className="trend-nav">
+                  {shift !== 0 && (
+                    <button className="link-btn" onClick={() => setTrendShift(0)}>戻す</button>
+                  )}
+                  <button className="reorder-open" onClick={() => setTrendShift(s => s - 1)} disabled={!canTrendOlder} aria-label="前の12か月">‹</button>
+                  <button className="reorder-open" onClick={() => setTrendShift(s => s + 1)} disabled={!canTrendNewer} aria-label="次の12か月">›</button>
+                </span>
+              )}
             </div>
+            <div {...trendSwipeProps}>
             <div className="card">
-              <FlowBars data={trend} highlight={r.unit === 'month' ? month : undefined} />
+              <FlowBars data={trend} highlight={trendHighlight} />
             </div>
             <div className="section-header">
               <h3>{axis.byYear ? '年' : '月'}別収支</h3>
@@ -369,7 +407,7 @@ export default function AnalysisPage({
                     const empty = t.income === 0 && t.expense === 0
                     const b = t.income - t.expense
                     return (
-                      <tr key={t.key} className={r.unit === 'month' && t.key === month ? 'selected' : ''}>
+                      <tr key={t.key} className={trendHighlight === t.key ? 'selected' : ''}>
                         <td>{rowLabel(t.key)}</td>
                         {empty ? (
                           <><td>—</td><td>—</td><td>{isFuture(t.key) ? '' : '—'}</td></>
@@ -397,6 +435,7 @@ export default function AnalysisPage({
               </table>
             </div>
             )}
+            </div>
 
             <div className="section-header"><h3>内訳</h3></div>
             <div className="type-toggle pill-toggle" style={{ marginBottom: '0.75rem' }}>
