@@ -1597,15 +1597,34 @@ input.input-error, input.input-error:focus { border-color: #e53e3e; background: 
 .menu-label { flex: 1; }
 .menu-meta { font-size: 0.78rem; color: var(--text); font-weight: 400; }
 
-.menu-section-title {
-  padding: 0.9rem 1rem 0.4rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text);
+.menu-meta-ellipsis {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.menu-account-body { padding: 0 1rem 1rem; }
-.menu-account-body .summary { margin-bottom: 0.6rem; }
-.menu-account-body .form-row { margin-bottom: 0.6rem; }
+
+/* ── その他 → アカウント ────────────── */
+.account-card { padding: 1rem; }
+.account-card .summary { margin-bottom: 0.6rem; }
+.account-card .form-row { margin-bottom: 0.6rem; }
+.account-card .summary.account-msg { margin: 0.6rem 0 0; }
+.account-label { font-size: 0.75rem; color: var(--text); margin-bottom: 0.2rem; }
+.account-email {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+.account-email + .summary { margin-top: 0.6rem; }
+.account-section-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-h);
+  margin-bottom: 0.6rem;
+}
+.account-danger-title { margin: 1.25rem 0.25rem 0.5rem; font-size: 0.78rem; color: var(--text); }
+.menu-row.account-danger-row { color: #c0392b; }
 
 /* ── Bottom Nav ───────────────────────── */
 .bottom-nav {
