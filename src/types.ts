@@ -28,6 +28,25 @@ export interface Tag {
   id: string;
   name: string;
   color: string;
+  /** 推しの名前のタグ。分析の「推し・イベント分析」で推しごとに集計する */
+  oshi?: boolean;
+  /** 絵文字。付けたときだけ持つ。推し・イベント分析やタグ管理の一覧で使う */
+  icon?: string;
+}
+
+/**
+ * ライブやゲーム内イベントなど、推し活の1回分のまとまり。
+ * 1日で終わらないもの（ゲームのイベント期間など）もあるので期間で持つ。
+ * 記録は日付ではなく LedgerEntry.eventId で紐付ける（チケット代は前の月に払うことがあるため）
+ */
+export interface OshiEvent {
+  id: string;
+  name: string;
+  startDate: string;  // YYYY-MM-DD
+  endDate: string;    // YYYY-MM-DD。1日だけなら startDate と同じ
+  place: string;      // 会場。ゲーム内イベントなどは ''
+  tagIds: string[];   // 推しのタグ
+  memo: string;
 }
 
 export interface LedgerEntry {
@@ -41,6 +60,7 @@ export interface LedgerEntry {
   memo: string;
   transfer: boolean;  // true = 口座間の振替（クレカの引き落としなど）。収支・ジャンル分析からは除く
   planId?: string;    // 定期支出から記録したときの元の PlanItem。その回が記録済みかの判定に使う
+  eventId?: string;   // 入れたイベント（OshiEvent）。支出だけに付ける
 }
 
 /** 固定額の定期支出。クレジットカードは口座（Wallet）側の isCredit で扱う */
@@ -90,6 +110,7 @@ export interface GoalRow {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
   earned: number;
   withdrawn: number;
   kept: number;
@@ -102,6 +123,7 @@ export interface GoalDraft {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
 }
 
 /** つもり貯金の行き先。緊急用・一人暮らし初期費用など */
@@ -112,6 +134,8 @@ export interface Goal {
   color: string;
   targetAmount: number;  // 0 = 上限なし
   order: number;
+  /** タグ（#推しの名前 など）。付けたときだけ持つ。叶えたときの家計簿の記録にも同じタグを付ける */
+  tagIds?: string[];
   /** 叶えた日（YYYY-MM-DD）。入っていれば「達成済み」で、一覧や計算には出さず履歴にだけ出す */
   fulfilledAt?: string;
   /** 達成時に家計簿に記録した支出額（記録時点の値） */
@@ -129,6 +153,7 @@ export interface FulfilledWish {
   icon: string;
   color: string;
   targetAmount: number;
+  tagIds: string[];
   fulfilledAt: string;
   /** 家計簿の記録が残っていればその今の額、消されていれば達成時の額 */
   spentAmount: number;

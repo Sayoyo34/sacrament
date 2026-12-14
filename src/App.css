@@ -530,7 +530,8 @@
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  background: var(--code-bg);
+  /* 押して選ぶ行なので、背景に溶け込まないよう白地にする。枠は選んだときだけ */
+  background: var(--bg);
   border: 1.5px solid transparent;
   border-radius: 10px;
   padding: 0.55rem 0.7rem;
@@ -539,7 +540,7 @@
   font-weight: 400;
 }
 
-.sort-row.on { background: var(--bg); }
+.sort-row.on { background: var(--accent-bg); }
 
 .sort-check {
   width: 20px;
@@ -883,10 +884,12 @@
   width: 34px;
   height: 30px;
   padding: 0;
+  /* 背景に溶け込まないよう、白地にテーマ色の文字でボタンだと分かるようにする（枠や影は主張が強すぎる） */
   border: none;
   border-radius: 8px;
-  background: var(--code-bg);
-  color: var(--text-h);
+  background: var(--bg);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .reorder-open:active { transform: none; }
@@ -2082,3 +2085,125 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   visibility: visible;
   pointer-events: auto;
 }
+
+/* ── 分析の期間ボタン ──
+   上部のタブや内訳の切り替え（同じ形のボタンが並ぶ）と見分けが付くよう、カレンダーの印つきの1つのボタンにする */
+.period-bar { margin-bottom: 0.75rem; }
+.period-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--text-h);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.period-button > svg { flex-shrink: 0; font-size: 1.05rem; }
+.period-button-label { white-space: nowrap; }
+.period-button-detail {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.period-button-caret { color: var(--text); font-size: 0.85rem !important; }
+
+.period-options { list-style: none; margin: 0; padding: 0; }
+.period-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.8rem 0.25rem;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text-h);
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 0.95rem;
+  text-align: left;
+}
+.period-options li:last-child .period-option { border-bottom: none; }
+.period-option:active { transform: none; }
+.period-option.on { font-weight: 700; color: var(--accent); }
+.period-option-detail { font-size: 0.75rem; font-weight: 500; color: var(--text); }
+.period-option-check { margin-left: auto; font-size: 1.1rem; }
+
+/* 開始日〜終了日の2つの日付欄 */
+.date-range { display: flex; align-items: center; gap: 0.4rem; }
+.date-range input { flex: 1; min-width: 0; }
+.date-range-sep { color: var(--text); flex-shrink: 0; }
+
+/* ── 推し・イベント分析 ── */
+/* 収支分析から開く入口。ほかの行より少し目立つよう、淡いテーマ色の地にする */
+.row-card.oshi-entry {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  margin-bottom: 0.75rem;
+}
+
+/* ジャンルごとの割合を1本で見せる帯 */
+.stack-bar {
+  display: flex;
+  gap: 1.5px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+}
+.stack-bar > span { display: block; min-width: 2px; }
+.stack-bar.empty { opacity: 0.6; }
+
+.event-date { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+.live-chip {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #fff;
+  background: #2f855a;
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  white-space: nowrap;
+}
+
+/* 一覧の先頭に置く「＋ 追加」の行 */
+button.add-row-btn {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem;
+  border: 1.5px dashed var(--accent-border);
+  border-radius: 12px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.event-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.event-hero-name { font-size: 1.15rem; font-weight: 700; color: var(--text-h); margin: 0.35rem 0 0.25rem; word-break: break-word; }
+button.event-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* 下位ページで単独に並べる記録の一覧（ジャンルの下に開くものより左を詰める） */
+.genre-entries.standalone { padding-left: 0.25rem; margin-bottom: 0.5rem; }
+
+/* 推しの詳細：期間ボタンと編集ボタンを1行に並べる */
+.detail-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+.detail-toolbar .period-bar { min-width: 0; }
+.detail-toolbar .event-edit { margin-top: 0.35rem; border: none; }

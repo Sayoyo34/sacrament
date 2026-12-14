@@ -30,7 +30,7 @@ export const DEFAULT_GENRES: Genre[] = [
 
 /** 新スキーマで使うキー。リセット時もこれを消す */
 export const STORAGE_KEYS = [
-  'wallets', 'entries', 'planItems', 'tasks', 'savingsEvents', 'goals', 'genres', 'tags', SCHEMA_KEY,
+  'wallets', 'entries', 'planItems', 'tasks', 'savingsEvents', 'goals', 'genres', 'tags', 'oshiEvents', SCHEMA_KEY,
 ]
 
 /** v1（シミュレーター/家計簿/タスク/タイマーの4画面時代）の旧キー */
@@ -175,7 +175,7 @@ function normalizeStored() {
   const before: AppData = {
     wallets: load('wallets', []), entries: load('entries', []), planItems: load('planItems', []),
     tasks: load('tasks', []), savingsEvents: load('savingsEvents', []), goals: load('goals', []),
-    genres: load('genres', DEFAULT_GENRES), tags: load('tags', []),
+    genres: load('genres', DEFAULT_GENRES), tags: load('tags', []), oshiEvents: load('oshiEvents', []),
   }
   const after = normalizeAppData(before)
   save('wallets', after.wallets)

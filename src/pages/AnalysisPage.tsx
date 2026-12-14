@@ -1,16 +1,22 @@
 import { useState } from 'react'
-import { PiCaretLeft, PiCaretRight, PiClipboardText, PiFire, PiPiggyBank, PiQuestion } from 'react-icons/pi'
-import type { Genre, Goal, LedgerEntry, SavingsEvent, Tag, Task } from '../types'
+import { PiClipboardText, PiFire, PiHeart, PiPiggyBank, PiQuestion } from 'react-icons/pi'
+import type { Genre, Goal, LedgerEntry, OshiEvent, SavingsEvent, Tag, Task } from '../types'
 import TopTabs from '../components/TopTabs'
+import SubPage from '../components/SubPage'
+import PeriodPicker from '../components/PeriodPicker'
+import EventSheet, { type EventDraft } from '../components/EventSheet'
+import { LabelSheet, type LabelDraft } from '../components/LabelListPage'
+import { EventDetail, OshiDetail, OshiOverview, type WishInfo } from '../components/OshiAnalysis'
 import { useSwipeTabs } from '../useSwipeNav'
 import { Bars, Donut, EXPENSE_COLOR, FlowBars, INCOME_COLOR, type FlowPoint, type Slice } from '../components/Charts'
 import { TagFilter } from '../components/Pickers'
-import { readableColor } from '../palette'
+import { PALETTE, readableColor } from '../palette'
 import { themeOf } from '../theme'
-import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, shiftMonth, thisMonth, todayStr, yearOf } from '../utils'
+import { DEFAULT_PERIOD, inPeriod, periodOfMonth, periodOfYear, resolvePeriod, trendAxis, type Period } from '../period'
+import { eventsIn, oshiContext, oshiTotals } from '../oshi'
+import { bestStreak, currentStreak, daysBetween, daysCounted, matchesTags, monthLabel, monthOf, thisMonth, todayStr, yearOf, yen } from '../utils'
 
 type Tab = 'balance' | 'savings'
-type Span = 'month' | 'year' | 'all'
 type Kind = 'expense' | 'income'
 
 const UNSET_COLOR = '#a8a29e'
@@ -24,8 +30,13 @@ interface Props {
   tasks: Task[]
   goals: Goal[]
   savingsEvents: SavingsEvent[]
+  oshiEvents: OshiEvent[]
   /** 貯金タブでそのタスクの詳細を開く */
   onOpenTask: (taskId: string) => void
+  onSaveEvent: (draft: EventDraft) => string
+  onRemoveEvent: (id: string) => void
+  /** 推し（推しのタグ）を作る・直す */
+  onSaveTag: (draft: LabelDraft) => string
 }
 
 /** 収入と支出の合計。振替は呼び出し側で除いておく */
@@ -45,30 +56,42 @@ function signed(n: number) {
   return `${n > 0 ? '+' : '−'}${Math.abs(n).toLocaleString()}円`
 }
 
-export default function AnalysisPage({ entries, genres, tags, tasks, goals, savingsEvents, onOpenTask }: Props) {
+export default function AnalysisPage({
+  entries, genres, tags, tasks, goals, savingsEvents, oshiEvents, onOpenTask, onSaveEvent, onRemoveEvent, onSaveTag,
+}: Props) {
   const theme = themeOf('analysis')
   const [tab, setTab] = useState<Tab>('balance')
   const swipe = useSwipeTabs(['balance', 'savings'] as const, tab, setTab)
-  const [month, setMonth] = useState(thisMonth())
-  const [span, setSpan] = useState<Span>('month')
-  const [year, setYear] = useState(yearOf(thisMonth()))
+  // 期間は収支分析・貯金履歴・推し・イベント分析で共通にする
+  const [period, setPeriodState] = useState<Period>(DEFAULT_PERIOD)
   const [filterTags, setFilterTags] = useState<string[]>([])
   const [kind, setKind] = useState<Kind>('expense')
   const [openGenre, setOpenGenre] = useState<string | null>(null)
+  // 推移の下の表（月別収支）。開いた状態で始め、たためるようにする
+  const [showFlowTable, setShowFlowTable] = useState(true)
+  // 推し・イベント分析（下位ページ）と、そこから開く推し・イベントの詳細
+  const [oshiOpen, setOshiOpen] = useState(false)
+  const [oshiTagId, setOshiTagId] = useState<string | null>(null)
+  const [eventId, setEventId] = useState<string | null>(null)
+  const [eventDraft, setEventDraft] = useState<EventDraft | null>(null)
+  const [oshiDraft, setOshiDraft] = useState<LabelDraft | null>(null)
 
-  // いちばん古い記録の月から今月までを、記録のない月も含めて選択肢にする（新しい順）
+  function setPeriod(p: Period) {
+    setPeriodState(p)
+    setOpenGenre(null)
+  }
+
+  const r = resolvePeriod(period)
+  const month = r.unit === 'month' ? r.key : ''
+  const year = r.unit === 'year' ? r.key : ''
+
+  // 記録のある年（全期間の推移に使う）。記録が無くても今年は入れる
   const recordMonths = [...entries.map(e => monthOf(e.date)), ...savingsEvents.map(e => monthOf(e.date))].filter(Boolean)
-  const oldestMonth = recordMonths.reduce((a, b) => (b < a ? b : a), thisMonth())
-  const monthOptions: string[] = []
-  for (let m = thisMonth(); m >= oldestMonth; m = shiftMonth(m, -1)) monthOptions.push(m)
-
-  const yearOptions = Array.from(new Set(monthOptions.map(yearOf))).sort().reverse()
+  const yearOptions = Array.from(new Set([...recordMonths.map(yearOf), yearOf(thisMonth())])).sort().reverse()
 
   /** 選んだ集計期間に入るか */
   function inSpan(date: string) {
-    if (span === 'all') return true
-    if (span === 'year') return yearOf(date) === year
-    return monthOf(date) === month
+    return inPeriod(date, r)
   }
 
 
@@ -83,42 +106,49 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
   const flows = entries.filter(e => !e.transfer && matchesTags(e.tagIds, filterTags))
   const current = sumFlow(flows.filter(e => inSpan(e.date)))
 
-  // 前の期間との比較。全期間には前がない
-  const prevKey = span === 'month' ? shiftMonth(month, -1) : span === 'year' ? String(Number(year) - 1) : ''
-  const prevFlow = span === 'all'
-    ? null
-    : sumFlow(flows.filter(e => (span === 'month' ? monthOf(e.date) : yearOf(e.date)) === prevKey))
+  // 前の期間との比較。月と年だけ（全期間と指定した期間には前がない）
+  const prevFlow = r.prev ? sumFlow(flows.filter(e => inPeriod(e.date, r.prev!))) : null
   const prev = prevFlow && (prevFlow.income > 0 || prevFlow.expense > 0) ? prevFlow : null
-  const prevName = span === 'month' ? '前月' : '前年'
+  const prevName = r.prevName
+  /** 前の期間と比べられないときに、カードの2行目に出す文 */
+  const noPrevText = r.unit === 'all' ? '記録のある全期間の合計' : r.unit === 'custom' ? `${r.label}の合計` : `${prevName}の記録はありません`
 
-  // 推移：月表示は選んだ月までの12か月、年表示はその年の1〜12月、全期間は年ごと
-  const trendKeys = span === 'month'
-    ? Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11))
-    : span === 'year'
-      ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
-      : [...yearOptions].reverse()
-  const keyOf = (date: string) => (span === 'all' ? yearOf(date) : monthOf(date))
-  const trend: FlowPoint[] = trendKeys.map(k => {
+  // 推移：月は選んだ月までの12か月、年はその年の1〜12月、全期間は年ごと、指定した期間はかかる月ごと
+  const axis = trendAxis(r, yearOptions, 12)
+  const keyOf = (date: string) => (axis.byYear ? yearOf(date) : monthOf(date))
+  const axisLabel = (k: string) => (axis.byYear ? `${k}年` : `${Number(k.split('-')[1])}月`)
+  const trend: FlowPoint[] = axis.keys.map(k => {
     const f = sumFlow(flows.filter(e => keyOf(e.date) === k))
     // 軸は「○月」だけ。何年かはふきだしで出す
-    const label = span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`
-    return { key: k, label, income: f.income, expense: f.expense }
+    return { key: k, label: axisLabel(k), income: f.income, expense: f.expense }
   })
   const trendTotal = trend.reduce((s, t) => ({ income: s.income + t.income, expense: s.expense + t.expense }), { income: 0, expense: 0 })
-  const isFuture = (k: string) => span !== 'all' && k > thisMonth()
-  const rowLabel = (k: string) => (span === 'all' ? `${k}年` : span === 'year' ? `${Number(k.split('-')[1])}月` : monthLabel(k))
+  const isFuture = (k: string) => !axis.byYear && k > thisMonth()
+  const rowLabel = (k: string) => (axis.byYear ? `${k}年` : r.unit === 'year' ? `${Number(k.split('-')[1])}月` : monthLabel(k))
+  const trendTitle = r.unit === 'month' ? '12か月の推移' : r.unit === 'year' ? `${year}年の月別` : axis.byYear ? '年別の推移' : '月別の推移'
 
   /** 推移の列や表の行を選んだら、その期間に絞り込む */
   function selectPeriod(k: string) {
-    if (span === 'all') {
-      setSpan('year')
-      setYear(k)
-    } else {
-      setSpan('month')
-      setMonth(k)
-    }
-    setOpenGenre(null)
+    setPeriod(axis.byYear ? periodOfYear(k) : periodOfMonth(k))
   }
+
+  // ── 推し・イベント分析の入口に出す要約（タグの絞り込みとは関係なく数える） ──
+  const oshiCtx = oshiContext(tags, oshiEvents)
+  const oshiSum = oshiTotals(entries, oshiCtx, r)
+  const oshiEventCount = eventsIn(oshiEvents, r).length
+
+  // 推し・イベント分析に出すウィッシュ。貯まっている額は貯金の記録から、使った額は家計簿の記録（消されていれば叶えたときの額）から出す
+  const wishes: WishInfo[] = goals
+    .filter(g => (g.tagIds ?? []).length > 0)
+    .map(g => {
+      const entry = g.entryId ? entries.find(e => e.id === g.entryId) : undefined
+      return {
+        id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount, tagIds: g.tagIds ?? [],
+        kept: savingsEvents.filter(e => e.goalId === g.id).reduce((s, e) => s + e.amount, 0),
+        fulfilledAt: g.fulfilledAt ?? '',
+        spent: entry ? Math.abs(entry.amount) : (g.spentAmount ?? 0),
+      }
+    })
 
   // ── 内訳：ジャンル別（支出／収入） ──
   const scopedKind = flows.filter(e => inSpan(e.date) && (kind === 'expense' ? e.amount < 0 : e.amount > 0))
@@ -162,7 +192,12 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
     .sort((a, b) => b.value - a.value)
 
   // ── 貯金履歴 ──
-  // 収支分析と同じく、選んだ期間に貯めた額・使った額と、その差し引きを出す
+  // 収支分析と同じく、選んだ期間に貯めた額・使った額と、その差し引きを出す。
+  // タグで絞り込んだときは、そのタグが付いたウィッシュへの貯金だけを数える（行き先なしの貯金は入らない）
+  const goalTagsOf = (goalId: string) => goals.find(g => g.id === goalId)?.tagIds ?? []
+  const wishMatches = (goalId: string) => filterTags.length === 0 || (goalId !== '' && matchesTags(goalTagsOf(goalId), filterTags))
+  const savingsList = savingsEvents.filter(e => wishMatches(e.goalId))
+  const shownGoals = goals.filter(g => wishMatches(g.id))
   function sumSavings(list: SavingsEvent[]) {
     let earned = 0
     let used = 0
@@ -172,52 +207,54 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
     }
     return { earned, used, net: earned - used }
   }
-  const savingsCurrent = sumSavings(savingsEvents.filter(e => inSpan(e.date)))
-  const savingsPrevSum = span === 'all'
-    ? null
-    : sumSavings(savingsEvents.filter(e => (span === 'month' ? monthOf(e.date) : yearOf(e.date)) === prevKey))
+  const savingsCurrent = sumSavings(savingsList.filter(e => inSpan(e.date)))
+  const savingsPrevSum = r.prev ? sumSavings(savingsList.filter(e => inPeriod(e.date, r.prev!))) : null
   const savingsPrev = savingsPrevSum && (savingsPrevSum.earned > 0 || savingsPrevSum.used > 0) ? savingsPrevSum : null
-  const fulfilledCount = goals.filter(g => g.fulfilledAt).length
-  const activeWishCount = goals.length - fulfilledCount
+  const fulfilledCount = shownGoals.filter(g => g.fulfilledAt).length
+  const activeWishCount = shownGoals.length - fulfilledCount
 
-  // 推移：月表示は選んだ月までの6か月（12本だとスマホ幅で数字が重なる）、年表示はその年の1〜12月、全期間は年ごと
-  const savingsTrendKeys = span === 'month'
-    ? Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5))
-    : span === 'year'
-      ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
-      : [...yearOptions].reverse()
-  const savingsTrend = savingsTrendKeys.map(k => ({
+  // 推移：月は選んだ月までの6か月（12本だとスマホ幅で数字が重なる）。ほかは収支分析と同じ区切り
+  const savingsAxis = trendAxis(r, yearOptions, 6)
+  const savingsKeyOf = (date: string) => (savingsAxis.byYear ? yearOf(date) : monthOf(date))
+  const savingsTrend = savingsAxis.keys.map(k => ({
     key: k,
     // 軸は「○月」だけ。何年かはふきだしで出す
-    label: span === 'all' ? `${k}年` : `${Number(k.split('-')[1])}月`,
-    value: savingsEvents
-      .filter(e => keyOf(e.date) === k && e.amount > 0)
+    label: savingsAxis.byYear ? `${k}年` : `${Number(k.split('-')[1])}月`,
+    value: savingsList
+      .filter(e => savingsKeyOf(e.date) === k && e.amount > 0)
       .reduce((s, e) => s + e.amount, 0),
   }))
+  const savingsTrendTitle = r.unit === 'month' ? '6か月の推移' : r.unit === 'year' ? `${year}年の月別` : savingsAxis.byYear ? '年別の推移' : '月別の推移'
 
   // タスク別の貢献額（選んだ期間に貯めた分）
   const byTask = new Map<string, number>()
-  savingsEvents
+  savingsList
     .filter(e => inSpan(e.date) && e.amount > 0)
     .forEach(e => { byTask.set(e.label, (byTask.get(e.label) ?? 0) + e.amount) })
   const taskRanking = [...byTask.entries()].sort((a, b) => b[1] - a[1])
 
   // ── 繰り返しタスクの達成率 ──
-  // 分母：月はその月の日数。年と全期間は登録した日から数え、年はその年の終わりまで、全期間と今年は本日まで
+  // 分母：月はその月の日数。年と全期間は登録した日から数え、年はその年の終わりまで、全期間と今年は本日まで。
+  // 指定した期間は、登録した日（期間の始まりより前なら始まりの日）から期間の終わり（今日より先なら今日）まで
   const today = todayStr()
   const dailyStats = tasks
-    .filter(t => t.repeat === 'daily')
+    // タグで絞り込んだときは、そのタグのウィッシュに貯めているタスクだけ
+    .filter(t => t.repeat === 'daily' && wishMatches(t.goalId))
     .sort((a, b) => a.order - b.order)
     .map(t => {
       // 登録日を持たない古いタスクは、最初に達成した日を登録日の代わりにする
       const since = t.createdAt ?? [...t.completedDates].sort()[0] ?? today
       const yearFrom = since > `${year}-01-01` ? since : `${year}-01-01`
       const yearTo = today < `${year}-12-31` ? today : `${year}-12-31`
-      const denominator = span === 'month'
+      const customFrom = since > r.from ? since : r.from
+      const customTo = today < r.to ? today : r.to
+      const denominator = r.unit === 'month'
         ? daysCounted(month)
-        : span === 'year'
+        : r.unit === 'year'
           ? Math.max(0, daysBetween(yearFrom, yearTo) + 1)
-          : Math.max(1, daysBetween(since, today) + 1)
+          : r.unit === 'custom'
+            ? Math.max(0, daysBetween(customFrom, customTo) + 1)
+            : Math.max(1, daysBetween(since, today) + 1)
       const done = t.completedDates.filter(d => d <= today && inSpan(d)).length
       const color = t.color || theme.accent
       // テーマ色は既に読みやすい濃さだが、タスクの色は薄い場合があるので文字用は別に用意する
@@ -232,51 +269,31 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
         best: bestStreak(t.completedDates),
       }
     })
-  const dailyNote = span === 'month'
+  const dailyNote = r.unit === 'month'
     ? (month === thisMonth() ? '達成率は本日までの日数で計算しています' : `達成率は${monthLabel(month)}の日数で計算しています`)
-    : span === 'year'
+    : r.unit === 'year'
       ? (year === yearOf(today) ? '達成率はタスクを登録した日（今年より前なら1月1日）から本日までの日数で計算しています' : `達成率はタスクを登録した日（${year}年より前なら1月1日）から${year}年末までの日数で計算しています`)
-      : '達成率はタスクを登録した日から本日までの日数で計算しています'
+      : r.unit === 'custom'
+        ? '達成率はタスクを登録した日（期間の始まりより前なら始まりの日）から、期間の終わり（今日より先なら本日）までの日数で計算しています'
+        : '達成率はタスクを登録した日から本日までの日数で計算しています'
 
-  // 期間の前後移動。選択肢の並び（新しい順）の中で動かす
-  const navList = span === 'month' ? monthOptions : yearOptions
-  const navIndex = navList.indexOf(span === 'month' ? month : year)
-  function step(dir: -1 | 1) {
-    const next = navList[navIndex - dir]
-    if (!next) return
-    if (span === 'month') setMonth(next)
-    else setYear(next)
-    setOpenGenre(null)
+  const spanPicker = <PeriodPicker period={period} onChange={setPeriod} accent={theme.accent} />
+
+  /** 推し・イベント分析を閉じるときは、上に重ねた詳細もまとめて閉じる */
+  function closeOshi() {
+    setOshiOpen(false)
+    setOshiTagId(null)
+    setEventId(null)
   }
 
-  const spanPicker = (
-    <div className="span-picker">
-      <div className="type-toggle">
-        <button className={span !== 'month' ? 'btn-sub' : ''} style={span === 'month' ? { background: theme.accent } : undefined} onClick={() => setSpan('month')}>月</button>
-        <button className={span !== 'year' ? 'btn-sub' : ''} style={span === 'year' ? { background: theme.accent } : undefined} onClick={() => setSpan('year')}>年</button>
-        <button className={span !== 'all' ? 'btn-sub' : ''} style={span === 'all' ? { background: theme.accent } : undefined} onClick={() => setSpan('all')}>全期間</button>
-      </div>
-      {span !== 'all' && (
-        <div className="period-nav">
-          <button className="btn-sub nav-arrow" aria-label="前へ" disabled={navIndex < 0 || navIndex >= navList.length - 1} onClick={() => step(-1)}>
-            <PiCaretLeft />
-          </button>
-          {span === 'month' ? (
-            <select value={month} onChange={e => { setMonth(e.target.value); setOpenGenre(null) }}>
-              {monthOptions.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
-            </select>
-          ) : (
-            <select value={year} onChange={e => { setYear(e.target.value); setOpenGenre(null) }}>
-              {yearOptions.map(y => <option key={y} value={y}>{y}年</option>)}
-            </select>
-          )}
-          <button className="btn-sub nav-arrow" aria-label="次へ" disabled={navIndex <= 0} onClick={() => step(1)}>
-            <PiCaretRight />
-          </button>
-        </div>
-      )}
-    </div>
-  )
+  function newEventDraft(): EventDraft {
+    // 今月を見ているなら今日、それ以外は期間の始まりの日を開始日の初期値にする
+    const start = r.unit === 'all' || inPeriod(today, r) ? today : r.from
+    return { id: null, name: '', startDate: start, endDate: start, place: '', tagIds: [], memo: '' }
+  }
+
+  const oshiTag = oshiTagId ? tags.find(t => t.id === oshiTagId) : undefined
+  const openEvent = eventId ? oshiEvents.find(ev => ev.id === eventId) : undefined
 
   const hasFlow = current.income > 0 || current.expense > 0
 
@@ -302,7 +319,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
                 {signed(current.balance)}
               </div>
               <div className="balance-delta">
-                {prev ? `${prevName}の収支 ${signed(prev.balance)}` : span === 'all' ? '記録のある全期間の合計' : `${prevName}の記録はありません`}
+                {prev ? `${prevName}の収支 ${signed(prev.balance)}` : noPrevText}
               </div>
               <div className="balance-split">
                 <div>
@@ -318,23 +335,46 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
               </div>
             </div>
 
+            <button className="row-card oshi-entry" onClick={() => setOshiOpen(true)}>
+              <span className="genre-dot" style={{ background: `${theme.accent}22`, color: theme.accent, width: 40, height: 40, fontSize: 20 }}>
+                <PiHeart />
+              </span>
+              <span className="row-main">
+                <span className="row-title">推し・イベント分析</span>
+                <span className="row-sub">推し活費 {yen(oshiSum.oshi)}・イベント {oshiEventCount}回</span>
+              </span>
+              <span className="row-chevron">›</span>
+            </button>
+
             <div className="section-header">
-              <h3>{span === 'month' ? '12か月の推移' : span === 'year' ? `${year}年の月別` : '年別の推移'}</h3>
+              <h3>{trendTitle}</h3>
             </div>
             <div className="card">
-              <FlowBars data={trend} highlight={span === 'month' ? month : undefined} onSelect={selectPeriod} />
+              <FlowBars data={trend} highlight={r.unit === 'month' ? month : undefined} onSelect={selectPeriod} />
             </div>
+            <div className="section-header">
+              <h3>{axis.byYear ? '年' : '月'}別収支</h3>
+              <button
+                className="reorder-open"
+                style={{ width: 'auto', padding: '0 0.7rem', fontSize: '0.75rem' }}
+                onClick={() => setShowFlowTable(o => !o)}
+                aria-expanded={showFlowTable}
+              >
+                {showFlowTable ? 'たたむ ⌃' : 'ひらく ⌄'}
+              </button>
+            </div>
+            {showFlowTable && (
             <div className="card">
               <table className="flow-table">
                 <thead>
-                  <tr><th>{span === 'all' ? '年' : '月'}</th><th>収入</th><th>支出</th><th>収支</th></tr>
+                  <tr><th>{axis.byYear ? '年' : '月'}</th><th>収入</th><th>支出</th><th>収支</th></tr>
                 </thead>
                 <tbody>
                   {[...trend].reverse().map(t => {
                     const empty = t.income === 0 && t.expense === 0
                     const b = t.income - t.expense
                     return (
-                      <tr key={t.key} className={span === 'month' && t.key === month ? 'selected' : ''} onClick={() => selectPeriod(t.key)}>
+                      <tr key={t.key} className={r.unit === 'month' && t.key === month ? 'selected' : ''} onClick={() => selectPeriod(t.key)}>
                         <td>{rowLabel(t.key)}</td>
                         {empty ? (
                           <><td>—</td><td>—</td><td>{isFuture(t.key) ? '' : '—'}</td></>
@@ -361,6 +401,7 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
                 </tfoot>
               </table>
             </div>
+            )}
 
             <div className="section-header"><h3>内訳</h3></div>
             <div className="type-toggle pill-toggle" style={{ marginBottom: '0.75rem' }}>
@@ -456,16 +497,19 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
         ) : (
           <>
             {spanPicker}
+            <TagFilter tags={tags} selected={filterTags} onChange={setFilterTags} />
 
             <div className="card balance-card">
-              <div className="balance-label">{span === 'all' ? 'いま貯まっている額' : '増えた貯金'}</div>
+              <div className="balance-label">
+                {filterNames && `${filterNames}の`}{r.unit === 'all' ? 'いま貯まっている額' : '増えた貯金'}
+              </div>
               <div className={`balance-main ${savingsCurrent.net < 0 ? 'remaining-negative' : savingsCurrent.net > 0 ? 'remaining-positive' : ''}`}>
-                {span === 'all' ? `${savingsCurrent.net.toLocaleString()}円` : signed(savingsCurrent.net)}
+                {r.unit === 'all' ? `${savingsCurrent.net.toLocaleString()}円` : signed(savingsCurrent.net)}
               </div>
               <div className="balance-delta">
-                {span === 'all'
+                {r.unit === 'all'
                   ? `叶えたウィッシュ ${fulfilledCount}件・貯金中 ${activeWishCount}件`
-                  : savingsPrev ? `${prevName}は ${signed(savingsPrev.net)}` : `${prevName}の記録はありません`}
+                  : savingsPrev ? `${prevName}は ${signed(savingsPrev.net)}` : noPrevText}
               </div>
               <div className="balance-split">
                 <div>
@@ -482,11 +526,17 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
             </div>
 
             <div className="section-header">
-              <h3>{span === 'month' ? '6か月の推移' : span === 'year' ? `${year}年の月別` : '年別の推移'}</h3>
+              <h3>{savingsTrendTitle}</h3>
             </div>
             <div className="card">
-              <Bars data={savingsTrend} color={theme.accent} highlight={span === 'month' ? month : undefined} />
+              <Bars data={savingsTrend} color={theme.accent} highlight={r.unit === 'month' ? month : undefined} />
             </div>
+
+            {filterTags.length > 0 && (
+              <p className="summary" style={{ textAlign: 'center', margin: '-0.25rem 0 0.5rem' }}>
+                {filterNames}が付いたウィッシュへの貯金だけを数えています
+              </p>
+            )}
 
             <div className="section-header"><h3>貯金内訳</h3></div>
             {taskRanking.length === 0 ? (
@@ -512,7 +562,9 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
 
             <div className="section-header"><h3>繰り返しタスク</h3></div>
             {dailyStats.length === 0 ? (
-              <p className="empty-hint">繰り返しタスクがありません</p>
+              <p className="empty-hint">
+                {filterTags.length > 0 ? `${filterNames}のウィッシュに貯めている繰り返しタスクはありません` : '繰り返しタスクがありません'}
+              </p>
             ) : (
               <>
                 <ul className="item-list">
@@ -551,6 +603,89 @@ export default function AnalysisPage({ entries, genres, tags, tasks, goals, savi
           </>
         )}
       </div>
+
+      {oshiOpen && (
+        <SubPage title="推し・イベント分析" accent={theme.accent} soft={theme.soft} onClose={closeOshi}>
+          <OshiOverview
+            entries={entries}
+            genres={genres}
+            tags={tags}
+            events={oshiEvents}
+            wishes={wishes}
+            period={period}
+            onPeriodChange={setPeriod}
+            accent={theme.accent}
+            onOpenOshi={setOshiTagId}
+            onOpenEvent={setEventId}
+            onAddEvent={() => setEventDraft(newEventDraft())}
+            onAddOshi={() => setOshiDraft({ id: null, name: '', color: PALETTE[0], icon: '', oshi: true })}
+          />
+        </SubPage>
+      )}
+
+      {oshiTag && (
+        <SubPage title={`${oshiTag.icon ? `${oshiTag.icon} ` : ''}#${oshiTag.name}`} accent={theme.accent} soft={theme.soft} onClose={() => setOshiTagId(null)}>
+          <OshiDetail
+            tag={oshiTag}
+            entries={entries}
+            genres={genres}
+            tags={tags}
+            events={oshiEvents}
+            wishes={wishes}
+            period={period}
+            onPeriodChange={setPeriod}
+            accent={theme.accent}
+            years={yearOptions}
+            onOpenEvent={setEventId}
+            onEdit={() => setOshiDraft({ id: oshiTag.id, name: oshiTag.name, color: oshiTag.color, icon: oshiTag.icon ?? '', oshi: !!oshiTag.oshi })}
+          />
+        </SubPage>
+      )}
+
+      {openEvent && (
+        <SubPage title="イベントの詳細" accent={theme.accent} soft={theme.soft} onClose={() => setEventId(null)}>
+          <EventDetail
+            event={openEvent}
+            entries={entries}
+            genres={genres}
+            tags={tags}
+            accent={theme.accent}
+            onEdit={() => setEventDraft({
+              id: openEvent.id, name: openEvent.name, startDate: openEvent.startDate, endDate: openEvent.endDate,
+              place: openEvent.place, tagIds: openEvent.tagIds, memo: openEvent.memo,
+            })}
+          />
+        </SubPage>
+      )}
+
+      {oshiDraft && (
+        <LabelSheet
+          initial={oshiDraft}
+          kind="タグ"
+          items={tags}
+          withIcon={false}
+          withOshi
+          prefix="#"
+          namePlaceholder="例: 推しの名前"
+          onSave={d => { onSaveTag(d) }}
+          onClose={() => setOshiDraft(null)}
+        />
+      )}
+
+      {eventDraft && (
+        <EventSheet
+          initial={eventDraft}
+          tags={tags}
+          accent={theme.accent}
+          onSave={onSaveEvent}
+          onDelete={eventDraft.id ? () => {
+            onRemoveEvent(eventDraft.id!)
+            setEventDraft(null)
+            setEventId(null)
+          } : undefined}
+          onClose={() => setEventDraft(null)}
+        />
+      )}
     </div>
   )
 }

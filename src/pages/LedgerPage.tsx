@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import {
-  PiArrowsClockwise, PiCalendarBlank, PiCoins, PiCreditCard,
+  PiArrowsClockwise, PiCalendarBlank, PiCoins, PiConfetti, PiCreditCard,
   PiLightbulb, PiNotePencil, PiReceipt, PiSquaresFour, PiTag, PiWallet,
 } from 'react-icons/pi'
-import type { Genre, LedgerEntry, PlanItem, Tag, Wallet } from '../types'
+import type { Genre, LedgerEntry, OshiEvent, PlanItem, Tag, Wallet } from '../types'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
 import Sheet from '../components/Sheet'
 import { GenreDot, GenreSelect, TagFilter, TagList, TagPicker } from '../components/Pickers'
 import type { LabelDraft } from '../components/LabelListPage'
+import EventSheet, { type EventDraft } from '../components/EventSheet'
+import { byEventNewest, eventDateLabel } from '../oshi'
 import EditableList, { EditToolbar, ReorderButton } from '../components/EditableList'
 import { useEditSession } from '../useEditSession'
 import TopTabs from '../components/TopTabs'
@@ -45,6 +47,8 @@ interface EntryDraft {
   genreId: string
   tagIds: string[]
   memo: string
+  /** 入れるイベント。'' = なし。支出のときだけ使う */
+  eventId: string
   /** 引き落とし予定の定期支出から記録するときの元の PlanItem */
   planId?: string
   /** その定期支出の登録額。金額欄に最初から入れておき、通信料など違う月は書き換えてもらう */
@@ -70,8 +74,11 @@ interface Props {
   planItems: PlanItem[]
   genres: Genre[]
   tags: Tag[]
+  oshiEvents: OshiEvent[]
   totalBalance: number
   onSaveEntry: (draft: EntryDraft) => void
+  /** 記録の入力中にその場でイベントを作る。作ったイベントの id を返す */
+  onSaveEvent: (draft: EventDraft) => string
   onRemoveEntry: (id: string) => void
   onSaveWallet: (draft: WalletDraft) => void
   onRemoveWallet: (id: string) => void
@@ -96,8 +103,8 @@ function shiftMonth(month: string, delta: number) {
 }
 
 export default function LedgerPage({
-  wallets, entries, planItems, genres, tags, totalBalance,
-  onSaveEntry, onRemoveEntry, onSaveWallet, onRemoveWallet, onSettleCredit, onSaveGenre, onSaveTag,
+  wallets, entries, planItems, genres, tags, oshiEvents, totalBalance,
+  onSaveEntry, onSaveEvent, onRemoveEntry, onSaveWallet, onRemoveWallet, onSettleCredit, onSaveGenre, onSaveTag,
   onApplyWalletEdit, focusEntryId, onFocusHandled,
 }: Props) {
   const theme = themeOf('ledger')
@@ -111,6 +118,8 @@ export default function LedgerPage({
   const [walletError, setWalletError] = useState('')
   // 口座のアイコン・色を選ぶシート（ウィッシュと同じ選び方）
   const [pickWalletLook, setPickWalletLook] = useState<'icon' | 'color' | null>(null)
+  // 記録の入力中にその場で作るイベント
+  const [eventDraft, setEventDraft] = useState<EventDraft | null>(null)
   const [settleTarget, setSettleTarget] = useState<{
     walletId: string; name: string; faceTotal: number; partial: boolean; unrecorded: PlanOccurrence[]
   } | null>(null)
@@ -188,7 +197,7 @@ export default function LedgerPage({
     setEntryError('')
     setDraft({
       id: null, label: o.plan.name, amount: o.plan.estimatedCost, type: 'expense', date,
-      walletId: o.plan.walletId, genreId: o.plan.genreId, tagIds: o.plan.tagIds, memo: '',
+      walletId: o.plan.walletId, genreId: o.plan.genreId, tagIds: o.plan.tagIds, memo: '', eventId: '',
       planId: o.plan.id, planHint: o.plan.estimatedCost,
     })
   }
@@ -223,7 +232,7 @@ export default function LedgerPage({
     setEntryError('')
     setDraft({
       id: null, label: '', amount: 0, type: 'expense', date: todayStr(),
-      walletId: wallets[0].id, genreId: '', tagIds: [], memo: '',
+      walletId: wallets[0].id, genreId: '', tagIds: [], memo: '', eventId: '',
     })
   }
 
@@ -239,6 +248,7 @@ export default function LedgerPage({
       genreId: e.genreId,
       tagIds: e.tagIds,
       memo: e.memo,
+      eventId: e.eventId ?? '',
     })
   }
 
@@ -338,6 +348,11 @@ export default function LedgerPage({
   }
 
   const draftGenre = genres.find(g => g.id === draft?.genreId)
+  const draftEvent = draft?.eventId ? oshiEvents.find(ev => ev.id === draft.eventId) : undefined
+  // 記録の日がイベントの期間に入っていれば、選択肢の先頭に「この日のイベント」として出す
+  const sortedEvents = [...oshiEvents].sort(byEventNewest)
+  const eventsOnDate = draft ? sortedEvents.filter(ev => draft.date >= ev.startDate && draft.date <= (ev.endDate || ev.startDate)) : []
+  const otherEvents = sortedEvents.filter(ev => !eventsOnDate.includes(ev))
 
   return (
     <div className="page">
@@ -467,6 +482,10 @@ export default function LedgerPage({
                           <span className="row-sub">
                             {e.date}
                             {e.transfer && <span className="row-chip">振替</span>}
+                            {e.eventId && (() => {
+                              const ev = oshiEvents.find(x => x.id === e.eventId)
+                              return ev ? <span className="row-chip">{ev.name}</span> : null
+                            })()}
                             <TagList tags={tags} ids={e.tagIds} />
                           </span>
                         </span>
@@ -572,6 +591,7 @@ export default function LedgerPage({
         <DetailModal
           icon={draftGenre?.icon ?? <PiReceipt />}
           color={draftGenre ? `${draftGenre.color}55` : theme.soft}
+          accent={draftGenre ? readableColor(draftGenre.color) : undefined}
           name={draft.label}
           onNameChange={v => setDraft({ ...draft, label: v })}
           namePlaceholder="例: 新幹線"
@@ -647,6 +667,50 @@ export default function LedgerPage({
               accent={theme.accent} onCreate={g => onSaveGenre({ id: null, ...g, genreKind: draft.type })}
             />
           </DetailRow>
+
+          {draft.type === 'expense' && (
+            <DetailRow
+              icon={<PiConfetti />}
+              label="イベント"
+              value={<ReadValue muted={!draftEvent}>{draftEvent?.name ?? 'なし'}</ReadValue>}
+            >
+              <select
+                value={draft.eventId}
+                onChange={e => {
+                  if (e.target.value === '__new__') {
+                    setEventDraft({
+                      id: null, name: '', startDate: draft.date, endDate: draft.date, place: '',
+                      tagIds: draft.tagIds.filter(id => tags.find(t => t.id === id)?.oshi), memo: '',
+                    })
+                    return
+                  }
+                  setDraft({ ...draft, eventId: e.target.value })
+                }}
+              >
+                <option value="">なし</option>
+                {eventsOnDate.length > 0 && (
+                  <optgroup label="この日のイベント">
+                    {eventsOnDate.map(ev => <option key={ev.id} value={ev.id}>{ev.name}（{eventDateLabel(ev)}）</option>)}
+                  </optgroup>
+                )}
+                {otherEvents.length > 0 && (
+                  <optgroup label={eventsOnDate.length > 0 ? 'ほかのイベント' : 'イベント'}>
+                    {otherEvents.map(ev => <option key={ev.id} value={ev.id}>{ev.name}（{eventDateLabel(ev)}）</option>)}
+                  </optgroup>
+                )}
+                <option value="__new__">＋ 新しいイベントを作る</option>
+              </select>
+              {!draft.eventId && eventsOnDate.length > 0 && (
+                <button
+                  className="link-btn"
+                  style={{ marginTop: '0.4rem' }}
+                  onClick={() => setDraft({ ...draft, eventId: eventsOnDate[0].id })}
+                >
+                  「{eventsOnDate[0].name}」に入れる
+                </button>
+              )}
+            </DetailRow>
+          )}
 
           <DetailBlock
             icon={<PiTag />}
@@ -862,6 +926,20 @@ export default function LedgerPage({
             </>
           )}
         </Sheet>
+      )}
+
+      {eventDraft && draft && (
+        <EventSheet
+          initial={eventDraft}
+          tags={tags}
+          accent={theme.accent}
+          onSave={d => {
+            const id = onSaveEvent(d)
+            setDraft(cur => (cur ? { ...cur, eventId: id } : cur))
+            return id
+          }}
+          onClose={() => setEventDraft(null)}
+        />
       )}
 
       {pickWalletLook && walletDraft && (

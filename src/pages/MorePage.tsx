@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import type { Genre, GenreKind, PlanItem, Tag, Wallet } from '../types'
+import type { Genre, GenreKind, LedgerEntry, OshiEvent, PlanItem, Tag, Wallet } from '../types'
+import EventSheet, { type EventDraft } from '../components/EventSheet'
+import { EventRow } from '../components/OshiAnalysis'
+import { byEventLatestEnd } from '../oshi'
+import { todayStr } from '../utils'
 import ConfirmModal from '../components/ConfirmModal'
 import LabelListPage, { type LabelDraft } from '../components/LabelListPage'
 import SubPage from '../components/SubPage'
@@ -9,7 +13,7 @@ import type { PlanDraft } from '../plans'
 import { themeOf } from '../theme'
 import { CONTACT_FORM_URL } from '../config'
 
-type View = 'menu' | 'plans' | 'genres' | 'tags'
+type View = 'menu' | 'plans' | 'genres' | 'tags' | 'events'
 
 interface Props {
   genres: Genre[]
@@ -25,6 +29,10 @@ interface Props {
   onSaveTag: (draft: LabelDraft) => string
   onRemoveTags: (ids: string[]) => void
   onApplyTagEdit: (orderedIds: string[], removedIds: string[]) => void
+  oshiEvents: OshiEvent[]
+  entries: LedgerEntry[]
+  onSaveEvent: (draft: EventDraft) => string
+  onRemoveEvent: (id: string) => void
   onReset: () => void
   hasSupabase: boolean
   session: Session | null
@@ -39,13 +47,14 @@ interface Props {
 
 export default function MorePage({
   genres, tags, planItems, wallets, onSavePlan, onRemovePlan, onApplyPlanEdit, onSaveGenre, onRemoveGenres, onApplyGenreEdit,
-  onSaveTag, onRemoveTags, onApplyTagEdit, onReset,
+  onSaveTag, onRemoveTags, onApplyTagEdit, oshiEvents, entries, onSaveEvent, onRemoveEvent, onReset,
   hasSupabase, session, onSignIn, onPasswordSignIn, onSetPassword, onSignOut, syncPending, onOpenSyncConflict,
 }: Props) {
   const theme = themeOf('more')
   const [view, setView] = useState<View>('menu')
   const [genreKind, setGenreKind] = useState<GenreKind>('expense')
   const [confirmReset, setConfirmReset] = useState(false)
+  const [eventDraft, setEventDraft] = useState<EventDraft | null>(null)
   const [notice, setNotice] = useState('')
   const [email, setEmail] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
@@ -120,6 +129,12 @@ export default function MorePage({
             <span className="menu-dot" style={{ background: '#fbd0e0' }} />
             <span className="menu-label">タグ管理</span>
             <span className="menu-meta">{tags.length}件</span>
+            <span className="menu-chevron">›</span>
+          </button>
+          <button className="menu-row" onClick={() => setView('events')}>
+            <span className="menu-dot" style={{ background: '#fbd0e0' }} />
+            <span className="menu-label">イベント管理</span>
+            <span className="menu-meta">{oshiEvents.length}件</span>
             <span className="menu-chevron">›</span>
           </button>
         </div>
@@ -261,9 +276,10 @@ export default function MorePage({
         <SubPage title="タグ管理" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
           <LabelListPage
             kind="タグ"
-            hint="1つの項目に何個でも付けられます。#推しの名前 など、推し別・現場別で絞り込むのに使います。"
+            hint="1つの項目に何個でも付けられます。推しの名前のタグは「推しのタグ」にすると、分析の「推し・イベント分析」で推しごとに集計されます。"
             items={tags}
             withIcon={false}
+            withOshi
             prefix="#"
             accent={theme.accent}
             onSave={onSaveTag}
@@ -271,6 +287,58 @@ export default function MorePage({
             onApplyEdit={onApplyTagEdit}
           />
         </SubPage>
+      )}
+
+      {view === 'events' && (
+        <SubPage title="イベント管理" accent={theme.accent} soft={theme.soft} onClose={() => setView('menu')}>
+          <p className="summary" style={{ padding: '0 0.25rem 0.75rem' }}>
+            ライブやゲーム内イベントなど、推し活の1回分のまとまりです。家計簿で支出を入れると、分析の「推し・イベント分析」でイベントごとに集計されます。期間の終わりが新しい順に並びます。
+          </p>
+          {oshiEvents.length === 0 ? (
+            <p className="empty-hint">まだありません<br />+ボタンで追加できます</p>
+          ) : (
+            <ul className="item-list">
+              {[...oshiEvents].sort(byEventLatestEnd).map(ev => (
+                <li key={ev.id}>
+                  <EventRow
+                    event={ev}
+                    entries={entries}
+                    genres={genres}
+                    tags={tags}
+                    onClick={() => setEventDraft({
+                      id: ev.id, name: ev.name, startDate: ev.startDate, endDate: ev.endDate,
+                      place: ev.place, tagIds: ev.tagIds, memo: ev.memo,
+                    })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="fab-row">
+            <button
+              className="fab"
+              style={{ background: theme.accent, boxShadow: `0 4px 14px ${theme.accent}66` }}
+              aria-label="イベントを追加"
+              onClick={() => {
+                const today = todayStr()
+                setEventDraft({ id: null, name: '', startDate: today, endDate: today, place: '', tagIds: [], memo: '' })
+              }}
+            >
+              +
+            </button>
+          </div>
+        </SubPage>
+      )}
+
+      {eventDraft && (
+        <EventSheet
+          initial={eventDraft}
+          tags={tags}
+          accent={theme.accent}
+          onSave={onSaveEvent}
+          onDelete={eventDraft.id ? () => { onRemoveEvent(eventDraft.id!); setEventDraft(null) } : undefined}
+          onClose={() => setEventDraft(null)}
+        />
       )}
 
       {confirmReset && (

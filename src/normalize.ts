@@ -1,4 +1,4 @@
-import type { Genre, GenreKind, LedgerEntry, PlanItem, Task, Wallet } from './types'
+import type { Genre, GenreKind, LedgerEntry, OshiEvent, PlanItem, Task, Wallet } from './types'
 
 /** 締め日やアイコンなどが無い古い口座（古い版やクラウドの古いデータ）に既定値を入れる */
 export function normalizeWallet(w: Omit<Wallet, 'closingDay' | 'payMonthOffset' | 'icon' | 'color'> & Partial<Wallet>): Wallet {
@@ -25,6 +25,8 @@ interface Normalizable {
   entries: LedgerEntry[]
   planItems: PlanItem[]
   tasks: (Task | LegacyTask)[]
+  /** イベントを入れる前の版のデータには無い */
+  oshiEvents?: OshiEvent[]
 }
 
 /**
@@ -37,8 +39,9 @@ interface Normalizable {
  * - 定期支出に付いた収入ジャンルも外す
  * - タスクのジャンルは、そのアイコンと色をタスク自身に写してから外す
  * - 口座に足りない欄（締め日・アイコン・色など）に既定値を入れる
+ * - イベントの一覧が無ければ空にする
  */
-export function normalizeAppData<T extends Normalizable>(data: T): Omit<T, 'wallets' | 'genres' | 'tasks'> & { wallets: Wallet[]; genres: Genre[]; tasks: Task[] } {
+export function normalizeAppData<T extends Normalizable>(data: T): Omit<T, 'wallets' | 'genres' | 'tasks' | 'oshiEvents'> & { wallets: Wallet[]; genres: Genre[]; tasks: Task[]; oshiEvents: OshiEvent[] } {
   const beforeSplit = data.genres.every(g => !g.kind)
   const genres: Genre[] = data.genres.map(g => (g.kind ? g as Genre : { ...g, kind: 'expense' as const }))
   if (beforeSplit) {
@@ -65,5 +68,5 @@ export function normalizeAppData<T extends Normalizable>(data: T): Omit<T, 'wall
 
   const wallets = data.wallets.map(normalizeWallet)
 
-  return { ...data, wallets, genres, entries, planItems, tasks }
+  return { ...data, wallets, genres, entries, planItems, tasks, oshiEvents: data.oshiEvents ?? [] }
 }
