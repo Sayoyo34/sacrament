@@ -371,14 +371,18 @@ export default function App() {
       setTasks(prev => [...prev, {
         id: generateId(), name: d.name, bonusAmount: d.bonusAmount, repeat: d.repeat,
         timerMinutes: minutes, completedDates: [], icon: d.icon, color: d.color, goalId: d.goalId, order,
-        createdAt: todayStr(),
+        createdAt: todayStr(), ...(d.repeat === 'once' && d.dueDate ? { dueDate: d.dueDate } : {}),
       }])
       return
     }
-    setTasks(prev => prev.map(t => t.id === d.id
+    setTasks(prev => prev.map(t => {
+      if (t.id !== d.id) return t
+      // 予定日は決めたときだけ持たせる（一度きりのタスクだけ）
+      const { dueDate: _old, ...rest } = t
+      const duePart = t.repeat === 'once' && d.dueDate ? { dueDate: d.dueDate } : {}
       // 繰り返しかどうかは作るときだけ決める（一度きりに変えると過去の達成で「達成済み」に固まるため）
-      ? { ...t, name: d.name, bonusAmount: d.bonusAmount, timerMinutes: minutes, icon: d.icon, color: d.color, goalId: d.goalId }
-      : t))
+      return { ...rest, name: d.name, bonusAmount: d.bonusAmount, timerMinutes: minutes, icon: d.icon, color: d.color, goalId: d.goalId, ...duePart }
+    }))
   }
 
   /** タスクと貯めた記録の紐付けを外す。記録は消さない（取り崩し済みの分を消すと貯金額がマイナスになるため） */
@@ -470,19 +474,20 @@ export default function App() {
   function saveGoal(d: GoalDraft) {
     // タグは付いているときだけ持たせる（付けたことのないウィッシュのデータは今までと同じ形のまま）
     const tagPart = d.tagIds.length > 0 ? { tagIds: d.tagIds } : {}
+    const duePart = d.dueDate ? { dueDate: d.dueDate } : {}
     if (d.id === null) {
       const order = goals.reduce((m, g) => Math.max(m, g.order), -1) + 1
       setGoals(prev => [...prev, {
         id: generateId(), name: d.name, icon: d.icon || '🐷', color: d.color,
-        targetAmount: d.targetAmount, order, ...tagPart,
+        targetAmount: d.targetAmount, order, ...tagPart, ...duePart,
       }])
       return
     }
     const old = goals.find(g => g.id === d.id)
     setGoals(prev => prev.map(g => {
       if (g.id !== d.id) return g
-      const { tagIds: _old, ...rest } = g
-      return { ...rest, name: d.name, icon: d.icon || '🐷', color: d.color, targetAmount: d.targetAmount, ...tagPart }
+      const { tagIds: _old, dueDate: _oldDue, ...rest } = g
+      return { ...rest, name: d.name, icon: d.icon || '🐷', color: d.color, targetAmount: d.targetAmount, ...tagPart, ...duePart }
     }))
     // 叶えたウィッシュなら、家計簿の記録のタグも付け直す（外したタグは外し、足したタグは足す。記録に直接付けたタグは残す）
     if (old?.entryId) {
@@ -722,15 +727,15 @@ export default function App() {
     savingsByGoal.set(e.goalId, cur)
   })
 
-  function rowOf(id: string, name: string, icon: string, color: string, targetAmount: number, tagIds: string[] = []): GoalRow {
+  function rowOf(id: string, name: string, icon: string, color: string, targetAmount: number, tagIds: string[] = [], dueDate = ''): GoalRow {
     const s = savingsByGoal.get(id) ?? { earned: 0, withdrawn: 0 }
-    return { id, name, icon, color, targetAmount, tagIds, earned: s.earned, withdrawn: s.withdrawn, kept: s.earned - s.withdrawn }
+    return { id, name, icon, color, targetAmount, tagIds, dueDate, earned: s.earned, withdrawn: s.withdrawn, kept: s.earned - s.withdrawn }
   }
 
   const unassigned = savingsByGoal.get('')
   const goalRows: GoalRow[] = [
     ...goals.filter(g => !g.fulfilledAt).sort((a, b) => a.order - b.order)
-      .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount, g.tagIds)),
+      .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount, g.tagIds, g.dueDate)),
     // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
     // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
     ...(unassigned && unassigned.earned - unassigned.withdrawn > 0
@@ -747,6 +752,7 @@ export default function App() {
       return {
         id: g.id, name: g.name, icon: g.icon, color: g.color, targetAmount: g.targetAmount,
         tagIds: g.tagIds ?? [],
+        dueDate: g.dueDate ?? '',
         fulfilledAt: g.fulfilledAt,
         spentAmount: entry ? Math.abs(entry.amount) : (g.spentAmount ?? g.usedSavings ?? 0),
         usedSavings: g.usedSavings ?? 0,
