@@ -3,7 +3,7 @@ import {
   PiArrowsClockwise, PiCheck, PiClipboardText, PiClock, PiClockCounterClockwise,
   PiCalendarBlank, PiCaretLeft, PiCaretRight, PiCoins, PiFlagCheckered, PiPiggyBank, PiScissors, PiTag, PiTarget, PiTimer,
 } from 'react-icons/pi'
-import type { ActiveTimer, FulfilledWish, Genre, GoalDraft, GoalRow, SavingsEvent, Tag, Task, TaskRepeat, Wallet } from '../types'
+import type { ActiveTimer, FulfilledWish, GoalDraft, GoalRow, SavingsEvent, Tag, Task, TaskRepeat } from '../types'
 import { TagList, TagPicker } from '../components/Pickers'
 import DetailModal, { DetailBlock, DetailRow, ReadValue } from '../components/DetailModal'
 import ConfirmModal from '../components/ConfirmModal'
@@ -50,12 +50,10 @@ interface SavingsDraft {
 interface Props {
   tasks: Task[]
   savingsEvents: SavingsEvent[]
-  genres: Genre[]
   goalRows: GoalRow[]
   savingsEarned: number
   savingsWithdrawn: number
   totalBalance: number
-  wallets: Wallet[]
   onSaveTask: (draft: TaskDraft) => void
   onRemoveTask: (id: string) => void
   onApplyTaskEdit: (orderedIds: string[], removedIds: string[]) => void
@@ -71,7 +69,6 @@ interface Props {
   onApplyGoalEdit: (orderedIds: string[], removedIds: string[]) => void
   onAddSavings: (draft: SavingsDraft) => void
   onAssignSavings: (eventIds: string[], goalId: string) => void
-  onSaveGenre: (draft: LabelDraft) => string
   onWithdrawSavings: (goalId: string, amount: number, label?: string) => void
   onFulfillWish: (draft: FulfillDraft) => void
   /** 達成済みのウィッシュ（新しい順） */
@@ -86,10 +83,10 @@ interface Props {
 }
 
 export default function SavingsPage({
-  tasks, savingsEvents, genres, goalRows, savingsEarned, savingsWithdrawn, totalBalance, wallets,
+  tasks, savingsEvents, goalRows, savingsEarned, savingsWithdrawn, totalBalance,
   onSaveTask, onRemoveTask, onApplyTaskEdit,
   onCompleteTask, onUncompleteTask, onSaveGoal, tags, onSaveTag, onRemoveGoals, onApplyGoalEdit,
-  onAddSavings, onAssignSavings, onSaveGenre, onWithdrawSavings, onFulfillWish,
+  onAddSavings, onAssignSavings, onWithdrawSavings, onFulfillWish,
   fulfilledWishes, onOpenLedgerEntry, focusTaskId, onFocusHandled, onFocusedTaskClosed,
 }: Props) {
   const savingsKept = savingsEarned - savingsWithdrawn
@@ -306,7 +303,7 @@ export default function SavingsPage({
           {TIMER_ENABLED && t.timerMinutes > 0 && <span className="row-chip">⏱{t.timerMinutes}分</span>}
           {t.bonusAmount > 0 && <span className="row-bonus">+{t.bonusAmount.toLocaleString()}円</span>}
           {isArchived(t) && (
-            <span className="row-chip">{Number(doneDate(t).slice(5, 7))}/{Number(doneDate(t).slice(8, 10))} 達成</span>
+            <span className="row-chip">{Number(doneDate(t).slice(5, 7))}/{Number(doneDate(t).slice(8, 10))} 完了</span>
           )}
         </span>
         {daily && !compact && (
@@ -343,7 +340,7 @@ export default function SavingsPage({
               className="check-btn on"
               style={{ background: theme.accent }}
               onClick={() => setNotice(onUncompleteTask(t.id) ?? '')}
-              title={daily ? '本日分を取り消す' : '達成を取り消す'}
+              title={daily ? '本日分を取り消す' : '完了を取り消す'}
             >
               <PiCheck />
             </button>
@@ -361,7 +358,7 @@ export default function SavingsPage({
               className="check-btn"
               style={{ borderColor: theme.accent }}
               onClick={() => onCompleteTask(t.id)}
-              title="達成"
+              title="完了"
             />
           )}
         </div>
@@ -478,7 +475,7 @@ export default function SavingsPage({
     }
     return (
       <div className="dashed-card">
-        <DetailBlock icon={<PiCalendarBlank />} label="達成カレンダー">
+        <DetailBlock icon={<PiCalendarBlank />} label="完了カレンダー">
           <div className="cal-nav">
             <button className="btn-sub nav-arrow" aria-label="前の月" onClick={() => setCalMonth(shiftMonth(calMonth, -1))}>
               <PiCaretLeft />
@@ -495,14 +492,14 @@ export default function SavingsPage({
             <span>最長 {bestStreak(t.completedDates)}日</span>
           </div>
           <p className="summary" style={{ textAlign: 'center', marginTop: '0.4rem' }}>
-            日付をタップすると、その日の達成を記録・取り消しできます
+            日付をタップすると、その日の完了を記録・取り消しできます
           </p>
         </DetailBlock>
       </div>
     )
   }
 
-  /** ウィッシュのタグ欄。叶えたときの家計簿の記録にも同じタグが付く */
+  /** ウィッシュのタグ欄 */
   function wishTagBlock(value: string[], onChange: (ids: string[]) => void, note?: string) {
     return (
       <DetailBlock
@@ -515,7 +512,7 @@ export default function SavingsPage({
           onCreate={t => onSaveTag({ id: null, name: t.name, color: t.color, icon: '' })}
         />
         <p className="summary" style={{ marginTop: '0.4rem' }}>
-          {note ?? '推しのタグを付けると、分析の「推し・イベント分析」にこのウィッシュが出ます。叶えたときの家計簿の記録にも同じタグが付きます'}
+          {note ?? '推しのタグを付けると、分析の「推し・イベント分析」にこのウィッシュが出ます'}
         </p>
       </DetailBlock>
     )
@@ -598,7 +595,8 @@ export default function SavingsPage({
   const wishHistory: HistoryItem[] = fulfilledWishes.map(w => ({
     id: w.id, date: w.fulfilledAt, icon: w.icon, iconBg: `${w.color}33`,
     title: w.name, amount: -w.spentAmount,
-    sub: w.usedSavings > 0 ? `貯金 ${yen(w.usedSavings)} を使用` : '',
+    // 家計簿に記録せずに叶えたものは、金額がそのまま取り崩した額なので書き添えない
+    sub: w.entryId && w.usedSavings > 0 ? `貯金 ${yen(w.usedSavings)} を使用` : '',
     onClick: () => { setFulfilledId(w.id); setFulfilledTags(w.tagIds) },
   }))
 
@@ -687,12 +685,12 @@ export default function SavingsPage({
         {tab === 'tasks' ? (
           <>
             {renderSection('daily', dailies, '繰り返しタスク', '続けたいことを登録できます')}
-            {renderSection('once', onces, 'タスク', archived.length > 0 ? 'タスクはすべて達成済みです' : '一度きりのタスクがありません')}
+            {renderSection('once', onces, 'タスク', archived.length > 0 ? 'タスクはすべて完了しました' : '一度きりのタスクがありません')}
 
             {archived.length > 0 && reordering === null && (
               <>
                 <div className="section-header">
-                  <h3>達成済み{recentTasks.label ? ` ${recentTasks.label}${recentTasks.items.length}件` : ''}</h3>
+                  <h3>完了済み{recentTasks.label ? ` ${recentTasks.label}${recentTasks.items.length}件` : ''}</h3>
                   <button
                     className="reorder-open"
                     style={{ width: 'auto', padding: '0 0.7rem', fontSize: '0.75rem' }}
@@ -706,7 +704,7 @@ export default function SavingsPage({
                   <>
                     {recentTasks.items.length > 0
                       ? <ul className="item-list">{recentTasks.items.map(renderTask)}</ul>
-                      : <p className="empty-hint">今月と先月に達成したタスクはありません</p>}
+                      : <p className="empty-hint">今月と先月に完了したタスクはありません</p>}
                     <button className="link-btn history-link" onClick={() => setAllHistory('tasks')}>
                       すべての履歴を見る ›
                     </button>
@@ -902,8 +900,8 @@ export default function SavingsPage({
         >
           {draftLocked && draftTask && (
             <p className="summary" style={{ margin: '0 0.25rem 0.75rem', lineHeight: 1.7 }}>
-              {Number(doneDate(draftTask).slice(5, 7))}/{Number(doneDate(draftTask).slice(8, 10))} に達成済みのため編集できません。
-              直すときは、一覧のチェックを押して達成を取り消してください
+              {Number(doneDate(draftTask).slice(5, 7))}/{Number(doneDate(draftTask).slice(8, 10))} に完了済みのため編集できません。
+              直すときは、一覧のチェックを押して完了を取り消してください
             </p>
           )}
           {/*
@@ -1230,7 +1228,7 @@ export default function SavingsPage({
 
       {allHistory === 'tasks' && (
         <HistoryPage
-          title="達成したタスク"
+          title="完了したタスク"
           accent={theme.accent}
           soft={theme.soft}
           items={taskHistory}
@@ -1238,7 +1236,7 @@ export default function SavingsPage({
             const sum = items.reduce((s, i) => s + i.amount, 0)
             return `${items.length}件${sum > 0 ? `・+${sum.toLocaleString()}円` : ''}`
           }}
-          emptyText="達成した一度きりのタスクはまだありません"
+          emptyText="完了した一度きりのタスクはまだありません"
           onClose={() => setAllHistory(null)}
         />
       )}
@@ -1279,9 +1277,12 @@ export default function SavingsPage({
               <DetailRow icon={<PiFlagCheckered />} label="達成日" value={<ReadValue>{fullDateLabel(w.fulfilledAt)}</ReadValue>}>
                 <span className="detail-value">{fullDateLabel(w.fulfilledAt)}</span>
               </DetailRow>
-              <DetailRow icon={<PiCoins />} label="使った額" value={<ReadValue>{yen(w.spentAmount)}</ReadValue>}>
-                <span className="detail-value">{yen(w.spentAmount)}</span>
-              </DetailRow>
+              {w.entryId && (
+                // 家計簿にも記録して叶えたもの（前の達成のしかた）だけ、記録の額を出す
+                <DetailRow icon={<PiCoins />} label="使った額" value={<ReadValue>{yen(w.spentAmount)}</ReadValue>}>
+                  <span className="detail-value">{yen(w.spentAmount)}</span>
+                </DetailRow>
+              )}
               <DetailRow icon={<PiPiggyBank />} label="取り崩した貯金" value={<ReadValue>{yen(w.usedSavings)}</ReadValue>}>
                 <span className="detail-value">{yen(w.usedSavings)}</span>
               </DetailRow>
@@ -1314,7 +1315,9 @@ export default function SavingsPage({
             <p className="summary" style={{ lineHeight: 1.7, padding: '0 0.25rem' }}>
               {w.entryExists
                 ? '達成は取り消せません。金額を間違えたときは、家計簿の記録を直してください。使った額は家計簿の記録に合わせて変わります。'
-                : '達成は取り消せません。家計簿の記録は削除されています。'}
+                : w.entryId
+                  ? '達成は取り消せません。家計簿の記録は削除されています。'
+                  : '達成は取り消せません。'}
             </p>
           </DetailModal>
         )
@@ -1347,12 +1350,9 @@ export default function SavingsPage({
         return (
           <FulfillWishSheet
             goal={row}
-            wallets={wallets}
-            genres={genres.filter(g => g.kind === 'expense')}
             linkedTasks={tasks.filter(t => t.goalId === row.id && !(t.repeat === 'once' && isDone(t)))}
             otherGoals={realGoals.filter(g => g.id !== row.id)}
             accent={theme.accent}
-            onCreateGenre={g => onSaveGenre({ id: null, ...g, genreKind: 'expense' })}
             onSubmit={d => { onFulfillWish(d); setFulfillGoalId(null); setGoalDraft(null) }}
             onClose={() => setFulfillGoalId(null)}
           />
@@ -1436,7 +1436,7 @@ export default function SavingsPage({
 
       {uncompleteDate && (
         <ConfirmModal
-          message={`${fullDateLabel(uncompleteDate.date)}の達成を取り消します。${
+          message={`${fullDateLabel(uncompleteDate.date)}の完了を取り消します。${
             (tasks.find(t => t.id === uncompleteDate.taskId)?.bonusAmount ?? 0) > 0
               ? `この日に貯めた ${yen(tasks.find(t => t.id === uncompleteDate.taskId)!.bonusAmount)} も消えます。`
               : ''
