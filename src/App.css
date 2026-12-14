@@ -1962,6 +1962,11 @@ input.input-error, input.input-error:focus { border-color: #e53e3e; background: 
   color: var(--text-h);
   white-space: nowrap;
 }
+/* 推移のグラフと表を前後の12か月へずらすボタン */
+.trend-nav { display: flex; align-items: center; gap: 0.35rem; }
+.trend-nav .reorder-open { width: 30px; padding: 0; font-size: 1rem; }
+.trend-nav .reorder-open:disabled { opacity: 0.35; }
+.trend-nav .link-btn { font-size: 0.75rem; }
 .flow-table tr.selected td { background: var(--code-bg); font-weight: 700; }
 .flow-table tfoot td { font-weight: 700; border-bottom: none; border-top: 1px solid var(--border); }
 
