@@ -244,21 +244,23 @@ export function LabelSheet({
           <DetailRow
             icon={<PiHeart />}
             label="推し"
-            value={<ReadValue muted={!draft.oshi}>{draft.oshi ? '推しのタグ' : 'ふつうのタグ'}</ReadValue>}
+            value={<ReadValue muted={!draft.oshi}>{draft.oshi ? 'オン' : 'オフ'}</ReadValue>}
           >
-            <div className="type-toggle">
+            {/* 貯金タスクの「繰り返し」と同じオン/オフのスイッチ */}
+            <span className="switch-locked">
               <button
-                className={draft.oshi ? 'btn-sub' : ''}
-                style={!draft.oshi ? { background: readableColor(draft.color) } : undefined}
-                onClick={() => setDraft({ ...draft, oshi: false })}
-              >ふつうのタグ</button>
-              <button
-                className={!draft.oshi ? 'btn-sub' : ''}
+                type="button"
+                role="switch"
+                aria-checked={!!draft.oshi}
+                aria-label="推し"
+                className={`switch${draft.oshi ? ' on' : ''}`}
                 style={draft.oshi ? { background: readableColor(draft.color) } : undefined}
-                onClick={() => setDraft({ ...draft, oshi: true })}
-              >推しのタグ</button>
-            </div>
-            <p className="summary" style={{ marginTop: '0.4rem' }}>推しのタグにすると、分析の「推し・イベント分析」で推しごとに集計されます</p>
+                onClick={() => setDraft({ ...draft, oshi: !draft.oshi })}
+              >
+                <span className="switch-knob" />
+              </button>
+              <span className="switch-note">分析で推しごとに集計</span>
+            </span>
           </DetailRow>
         )}
 

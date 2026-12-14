@@ -402,7 +402,7 @@ export function OshiDetail({ tag, entries, genres, tags, events, wishes, period,
       </div>
 
       <div className="card balance-card">
-        <div className="balance-label">{tag.icon && `${tag.icon} `}#{tag.name} に使った額</div>
+        <div className="balance-label">{tag.icon && `${tag.icon} `}{tag.name} に使った額</div>
         <div className="balance-main">{total.toLocaleString()}円</div>
         <div className="balance-delta">{deltaText(r, prevTotal, '額')}</div>
         <div className="balance-split">
@@ -460,7 +460,7 @@ export function OshiDetail({ tag, entries, genres, tags, events, wishes, period,
       )}
 
       <p className="summary" style={{ textAlign: 'center', padding: '0.5rem 0 1rem' }}>
-        #{tag.name} が付いた支出と、#{tag.name} のイベントに入れた支出を数えています。
+        {tag.name} のタグが付いた支出と、{tag.name} のイベントに入れた支出を数えています。
         ウィッシュは貯金中のものすべてと、この期間に叶えたものを出しています（叶えたときの支出は使った額に入ります）
       </p>
     </>
