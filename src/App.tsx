@@ -12,7 +12,7 @@ import type { LabelDraft } from './components/LabelListPage'
 import type { EventDraft } from './components/EventSheet'
 import { DEFAULT_GENRES, load, normalizeWallet, resetAll, save } from './storage'
 import type { Page } from './theme'
-import { generateId, todayStr } from './utils'
+import { byDueDate, generateId, todayStr } from './utils'
 import { hasSupabase, supabase } from './supabaseClient'
 import {
   decideInitialSync, fingerprint, pullCloudState, pushCloudState, saveSyncBackup, saveSyncBase, subscribeCloudState,
@@ -733,8 +733,10 @@ export default function App() {
   }
 
   const unassigned = savingsByGoal.get('')
+  // 予定日のあるウィッシュを日付が近い順に先に、未定のものをその下に並び順で（ウィッシュ一覧・計算画面で同じ順にする）
   const goalRows: GoalRow[] = [
-    ...goals.filter(g => !g.fulfilledAt).sort((a, b) => a.order - b.order)
+    ...goals.filter(g => !g.fulfilledAt)
+      .sort((a, b) => (a.dueDate ? 0 : 1) - (b.dueDate ? 0 : 1) || byDueDate(a, b) || a.order - b.order)
       .map(g => rowOf(g.id, g.name, g.icon, g.color, g.targetAmount, g.tagIds, g.dueDate)),
     // 行き先を決めていない貯金は、残っている時だけ末尾に出す。
     // 記録があっても0円なら出さない（ウィッシュを達成・削除すると、その記録は行き先なしに移るため）
