@@ -19,10 +19,11 @@ import { useEditSession } from '../useEditSession'
 import { ColorSwatches, IconSwatches } from '../components/Swatches'
 import { readableColor } from '../palette'
 import TopTabs from '../components/TopTabs'
+import DueChip from '../components/DueChip'
 import HabitCalendar from '../components/HabitCalendar'
 import { useSwipeTabs } from '../useSwipeNav'
 import { themeOf } from '../theme'
-import { bestStreak, byDueDate, byNewest, currentStreak, shortDueLabel, fullDateLabel, monthLabel, monthOf, recentAchieved, recentDays, shiftMonth, thisMonth, todayStr, yen } from '../utils'
+import { bestStreak, byDueDate, byNewest, currentStreak, fullDateLabel, monthLabel, monthOf, recentAchieved, recentDays, shiftMonth, thisMonth, todayStr, yen } from '../utils'
 import { firstError, notNegative, positive, required } from '../validation'
 
 type Tab = 'tasks' | 'goals'
@@ -285,16 +286,6 @@ export default function SavingsPage({
     return true
   }
 
-  /** 予定日の小さな札。過ぎていてまだ済んでいなければ目立たせる */
-  function dueChip(date: string, done: boolean) {
-    const overdue = !done && date < today
-    return (
-      <span className={`row-chip${overdue ? ' overdue' : ''}`} title={overdue ? '予定日を過ぎています' : undefined}>
-        {shortDueLabel(date)}
-      </span>
-    )
-  }
-
   /** 予定日の入力欄。決めた日を消して「未定」に戻すボタン付き */
   function dueInput(value: string, onChange: (v: string) => void, label: string) {
     return (
@@ -329,7 +320,7 @@ export default function SavingsPage({
           <span className={`row-title${done && !daily ? ' struck' : ''}`}>{t.name}</span>
           {TIMER_ENABLED && t.timerMinutes > 0 && <span className="row-chip">⏱{t.timerMinutes}分</span>}
           {t.bonusAmount > 0 && <span className="row-bonus">+{t.bonusAmount.toLocaleString()}円</span>}
-          {t.repeat === 'once' && t.dueDate && !isArchived(t) && dueChip(t.dueDate, done)}
+          {t.repeat === 'once' && t.dueDate && !isArchived(t) && <DueChip date={t.dueDate} done={done} />}
           {isArchived(t) && (
             <span className="row-chip">{Number(doneDate(t).slice(5, 7))}/{Number(doneDate(t).slice(8, 10))} 完了</span>
           )}
@@ -476,7 +467,7 @@ export default function SavingsPage({
         <span className="row-main wish-grid">
           <span className="wish-name-cell">
             <span className="row-title wish-name">{g.name}</span>
-            {g.dueDate && dueChip(g.dueDate, false)}
+            {g.dueDate && <DueChip date={g.dueDate} />}
           </span>
           <span className="wish-amount">
             {g.targetAmount > 0
